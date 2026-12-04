@@ -1,15 +1,17 @@
 use retailer_sauce::prelude::Availability;
+use retailer_sauce::prelude::ContentValidationError;
+use retailer_sauce::prelude::IdentifierError;
 use retailer_sauce::prelude::ItemCondition;
 use retailer_sauce::prelude::Localization;
+use retailer_sauce::prelude::LocalizationError;
 use retailer_sauce::prelude::OfferContent;
+use retailer_sauce::prelude::OfferContentError;
 use retailer_sauce::prelude::ProductIdentifiers;
+use retailer_sauce::prelude::SourceStatusError;
 use retailer_sauce::prelude::StructuralizedContent;
 use retailer_sauce::prelude::offer_content::guard as retailer_sauce_offer_content_guard;
 use retailer_sauce::prelude::offer_content::selected as retailer_sauce_offer_content_selected;
-use retailer_sauce::prelude::offer_content::singleton;
 use retailer_sauce::prelude::offer_content::sort;
-use serde::Deserialize;
-use serde::Deserializer;
 use shared::images::filter;
 
 use chrono::{DateTime, Utc};
@@ -34,7 +36,7 @@ pub enum RetailerOfferEvent {
     OfferImageAdded(OfferImageAddedEvent),
     OfferTitleChanged(OfferTitleChangedEvent),
     OfferPriceChanged(OfferPriceChangedEvent),
-    OfferScrapedAtUpdated(OfferScrapedAtUpdatedEvent),
+    OfferAcquiredAtUpdated(OfferAcquiredAtUpdatedEvent),
 }
 
 impl ApplicationEvent for RetailerOfferEvent {
@@ -51,13 +53,13 @@ impl ApplicationEvent for RetailerOfferEvent {
             Self::OfferImageAdded(event) => event.event_type(),
             Self::OfferTitleChanged(event) => event.event_type(),
             Self::OfferPriceChanged(event) => event.event_type(),
-            Self::OfferScrapedAtUpdated(event) => event.event_type(),
+            Self::OfferAcquiredAtUpdated(event) => event.event_type(),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(from = "OfferCreatedWire")]
+#[serde(from = "CurrentOfferCreatedEvent")]
 pub struct OfferCreatedEvent {
     #[serde(flatten)]
     pub facts: OfferFacts,
@@ -66,7 +68,7 @@ pub struct OfferCreatedEvent {
     #[serde(default)]
     pub localization: Localization,
     #[serde(default)]
-    pub scraped_at: Option<DateTime<Utc>>,
+    pub acquired_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub images: Vec<String>,
     pub id: RetailerOfferId,
@@ -77,13 +79,7 @@ pub struct OfferCreatedEvent {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum OfferCreatedWire {
-    Current(CurrentOfferCreatedEvent),
-    Legacy(LegacyOfferCreatedEvent),
-}
-
+/// Deserialized creations keep their content in canonical order.
 #[derive(serde::Deserialize)]
 struct CurrentOfferCreatedEvent {
     #[serde(flatten)]
@@ -93,7 +89,7 @@ struct CurrentOfferCreatedEvent {
     #[serde(default)]
     pub localization: Localization,
     #[serde(default)]
-    pub scraped_at: Option<DateTime<Utc>>,
+    pub acquired_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub images: Vec<String>,
     pub id: RetailerOfferId,
@@ -104,46 +100,6 @@ struct CurrentOfferCreatedEvent {
     pub created_at: DateTime<Utc>,
 }
 
-/// Explicit historical DTO: versions 1–8 carried a singular description object.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct LegacyOfferCreatedEvent {
-    #[serde(flatten)]
-    pub facts: LegacyOfferFacts,
-    #[serde(flatten)]
-    pub identifiers: ProductIdentifiers,
-    #[serde(default)]
-    pub localization: Localization,
-    #[serde(default)]
-    pub scraped_at: Option<DateTime<Utc>>,
-    #[serde(default)]
-    pub images: Vec<String>,
-    pub id: RetailerOfferId,
-    pub retailer_code: RetailerCode,
-    pub title: String,
-    pub price: Money,
-    pub url: String,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct LegacyOfferFacts {
-    #[serde(default, deserialize_with = "retailer_sauce::prelude::nullable_object")]
-    pub was_price: Option<Money>,
-    #[serde(default)]
-    pub availability: Option<Availability>,
-    #[serde(default)]
-    pub item_condition: Option<ItemCondition>,
-    #[serde(default)]
-    pub content: StructuralizedContent,
-}
-impl From<OfferCreatedWire> for OfferCreatedEvent {
-    fn from(value: OfferCreatedWire) -> Self {
-        match value {
-            OfferCreatedWire::Current(value) => value.into(),
-            OfferCreatedWire::Legacy(value) => value.into(),
-        }
-    }
-}
 impl From<CurrentOfferCreatedEvent> for OfferCreatedEvent {
     fn from(mut value: CurrentOfferCreatedEvent) -> Self {
         sort(&mut value.facts.content);
@@ -151,35 +107,7 @@ impl From<CurrentOfferCreatedEvent> for OfferCreatedEvent {
             facts: value.facts,
             identifiers: value.identifiers,
             localization: value.localization,
-            scraped_at: value.scraped_at,
-            images: value.images,
-            id: value.id,
-            retailer_code: value.retailer_code,
-            title: value.title,
-            price: value.price,
-            url: value.url,
-            created_at: value.created_at,
-        }
-    }
-}
-impl From<LegacyOfferCreatedEvent> for OfferCreatedEvent {
-    fn from(value: LegacyOfferCreatedEvent) -> Self {
-        let content = singleton(
-            value.title.clone(),
-            value.localization.language.clone(),
-            value.facts.content.description,
-        );
-        let facts = OfferFacts {
-            was_price: value.facts.was_price,
-            availability: value.facts.availability,
-            item_condition: value.facts.item_condition,
-            content,
-        };
-        Self {
-            facts,
-            identifiers: value.identifiers,
-            localization: value.localization,
-            scraped_at: value.scraped_at,
+            acquired_at: value.acquired_at,
             images: value.images,
             id: value.id,
             retailer_code: value.retailer_code,
@@ -191,29 +119,44 @@ impl From<LegacyOfferCreatedEvent> for OfferCreatedEvent {
     }
 }
 impl OfferCreatedEvent {
-    pub fn guard(&self) -> Result<(), String> {
+    pub fn guard(&self) -> Result<(), OfferValidationError> {
         self.facts.guard()?;
         self.localization.guard()?;
         self.identifiers.guard()?;
         retailer_sauce_offer_content_guard(&self.facts.content, &self.localization.language)?;
-        if retailer_sauce_offer_content_selected(&self.facts.content, &self.localization.language)?
-            .title
-            != self.title
-        {
-            return Err(err_selected_title());
+        let selected = retailer_sauce_offer_content_selected(
+            &self.facts.content,
+            &self.localization.language,
+        )?;
+        if selected.title != self.title {
+            let error = OfferValidationError::SelectedTitleMismatch;
+            return Err(error);
         }
         guard_images(&self.images)
     }
 }
-fn err_selected_title() -> String {
-    "title must match selected content".into()
-}
-pub(crate) fn current_creation<'de, D>(deserializer: D) -> Result<Box<OfferCreatedEvent>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let value = <CurrentOfferCreatedEvent as Deserialize>::deserialize(deserializer)?;
-    Ok(Box::new(value.into()))
+
+/// Why an offer's facts, observation or event failed validation.
+///
+/// Errors from `retailer_sauce` guards are kept as their own typed variants.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum OfferValidationError {
+    #[error("title must match selected content")]
+    SelectedTitleMismatch,
+    #[error("creation images must be valid, unique URLs within position capacity")]
+    InvalidImages,
+    #[error("was_price must use the current currency and be greater than price")]
+    InvalidWasPrice,
+    #[error(transparent)]
+    Localization(#[from] LocalizationError),
+    #[error(transparent)]
+    Identifiers(#[from] IdentifierError),
+    #[error(transparent)]
+    SourceContent(#[from] ContentValidationError),
+    #[error(transparent)]
+    SourceStatus(#[from] SourceStatusError),
+    #[error(transparent)]
+    OfferContent(#[from] OfferContentError),
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -242,7 +185,7 @@ impl HasAggregateId for RetailerOfferEvent {
             Self::OfferImageAdded(event) => event.id.to_string(),
             Self::OfferTitleChanged(event) => event.id.to_string(),
             Self::OfferPriceChanged(event) => event.id.to_string(),
-            Self::OfferScrapedAtUpdated(event) => event.id.to_string(),
+            Self::OfferAcquiredAtUpdated(event) => event.id.to_string(),
         }
     }
 }
@@ -281,30 +224,28 @@ impl ApplicationEvent for OfferImageAddedEvent {
 }
 
 /// Events contain validated, ordered unique images; filtering happens at import.
-pub(crate) fn guard_images(images: &[String]) -> Result<(), String> {
+pub(crate) fn guard_images(images: &[String]) -> Result<(), OfferValidationError> {
     if images.len() as u64 > u64::from(u32::MAX) + 1 {
-        return Err(err_invalid_images());
+        let error = OfferValidationError::InvalidImages;
+        return Err(error);
     }
     let (filtered, skipped) = filter(images.to_vec());
     if skipped != 0 || filtered != images {
-        return Err(err_invalid_images());
+        let error = OfferValidationError::InvalidImages;
+        return Err(error);
     }
     Ok(())
 }
 
-fn err_invalid_images() -> String {
-    "creation images must be valid, unique URLs within position capacity".into()
-}
-
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OfferScrapedAtUpdatedEvent {
+pub struct OfferAcquiredAtUpdatedEvent {
     pub id: RetailerOfferId,
-    pub scraped_at: DateTime<Utc>,
+    pub acquired_at: DateTime<Utc>,
 }
-pub const OFFER_SCRAPED_AT_UPDATED_EVENT: &str = "OfferScrapedAtUpdated";
-impl ApplicationEvent for OfferScrapedAtUpdatedEvent {
+pub const OFFER_ACQUIRED_AT_UPDATED_EVENT: &str = "OfferAcquiredAtUpdated";
+impl ApplicationEvent for OfferAcquiredAtUpdatedEvent {
     fn event_type(&self) -> &'static str {
-        OFFER_SCRAPED_AT_UPDATED_EVENT
+        OFFER_ACQUIRED_AT_UPDATED_EVENT
     }
 }
 
@@ -355,8 +296,14 @@ impl ApplicationEvent for OfferIdentifiersChangedEvent {
 
 #[cfg(test)]
 mod tests {
+    use money::Currency;
+    use retailer_sauce::prelude::Sku;
+    use retailer_sauce::prelude::offer_content::singleton;
+    use serde::de::Error as SerdeDeError;
+    use serde_json::Error as SerdeJsonError;
     use serde_json::from_value;
     use serde_json::json;
+    use serde_json::to_value;
 
     use super::*;
 
@@ -370,8 +317,8 @@ mod tests {
                 OFFER_LOCALIZATION_CHANGED_EVENT,
             ),
             (
-                json!({"scraped_at":"2026-10-26T12:00:00Z"}),
-                OFFER_SCRAPED_AT_UPDATED_EVENT,
+                json!({"acquired_at":"2026-10-26T12:00:00Z"}),
+                OFFER_ACQUIRED_AT_UPDATED_EVENT,
             ),
             (
                 json!({"gtin":null,"sku":null,"external_identifiers":{}}),
@@ -387,6 +334,138 @@ mod tests {
             from_value::<OfferIdentifiersChangedEvent>(json!({"id":id,"sku":"partial"})).is_err()
         );
     }
+
+    fn created() -> OfferCreatedEvent {
+        let facts = OfferFacts {
+            content: singleton("Charger".into(), None, None),
+            ..Default::default()
+        };
+        OfferCreatedEvent {
+            facts,
+            identifiers: Default::default(),
+            localization: Default::default(),
+            acquired_at: None,
+            images: vec!["https://example.com/charger.png".into()],
+            id: RetailerOfferId::new("offer-1"),
+            retailer_code: RetailerCode::AnkerCom,
+            title: "Charger".into(),
+            price: Money::new(1999, Currency::USD),
+            url: "https://example.com/charger".into(),
+            created_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn valid_creation_passes_and_serializes_unchanged() {
+        let event = created();
+        assert_eq!(event.guard(), Ok(()));
+
+        let payload = to_value(&event).unwrap();
+        assert_eq!(payload["title"], json!("Charger"));
+        assert_eq!(from_value::<OfferCreatedEvent>(payload).unwrap(), event);
+    }
+
+    #[test]
+    fn creation_propagates_typed_localization_and_identifier_errors() {
+        let mut event = created();
+        event.localization.language = Some("en_US".into());
+        assert_eq!(
+            event.guard(),
+            Err(OfferValidationError::Localization(
+                LocalizationError::InvalidLanguageTag
+            ))
+        );
+
+        let mut event = created();
+        event.identifiers.sku = Some(Sku {
+            value: "a\0b".into(),
+        });
+        let error = event.guard().unwrap_err();
+        assert_eq!(
+            error,
+            OfferValidationError::Identifiers(IdentifierError::ContainsNul)
+        );
+        assert_eq!(error.to_string(), "identifiers must not contain NUL");
+    }
+
+    #[test]
+    fn creation_rejects_a_title_that_differs_from_selected_content() {
+        let mut event = created();
+        event.title = "Other".into();
+        let error = event.guard().unwrap_err();
+        assert_eq!(error, OfferValidationError::SelectedTitleMismatch);
+        assert_eq!(error.to_string(), "title must match selected content");
+    }
+
+    #[test]
+    fn images_and_was_price_keep_their_variants_and_messages() {
+        let duplicated = vec![
+            "https://example.com/a.png".to_owned(),
+            "https://example.com/a.png".to_owned(),
+        ];
+        let error = guard_images(&duplicated).unwrap_err();
+        assert_eq!(error, OfferValidationError::InvalidImages);
+        assert_eq!(
+            error.to_string(),
+            "creation images must be valid, unique URLs within position capacity"
+        );
+
+        let price = Money::new(1999, Currency::USD);
+        let lower = Money::new(999, Currency::USD);
+        let other_currency = Money::new(2999, Currency::AUD);
+        let higher = Money::new(2999, Currency::USD);
+        for was_price in [&lower, &price, &other_currency] {
+            assert_eq!(
+                guard_was_price(&price, Some(was_price)),
+                Err(OfferValidationError::InvalidWasPrice)
+            );
+        }
+        assert_eq!(guard_was_price(&price, Some(&higher)), Ok(()));
+        assert_eq!(guard_was_price(&price, None), Ok(()));
+
+        let pricing = Pricing {
+            price,
+            was_price: Some(lower),
+        };
+        let error = pricing.guard().unwrap_err();
+        let serde_error = SerdeJsonError::custom(&error);
+        assert_eq!(
+            serde_error.to_string(),
+            "was_price must use the current currency and be greater than price"
+        );
+    }
+
+    #[test]
+    fn source_status_and_content_errors_stay_typed_with_their_messages() {
+        let facts = OfferFacts {
+            availability: Some(Availability::Other(" ".into())),
+            ..Default::default()
+        };
+        let error = facts.guard().unwrap_err();
+        assert_eq!(
+            error,
+            OfferValidationError::SourceStatus(SourceStatusError::BlankOrContainsNul)
+        );
+        assert_eq!(
+            error.to_string(),
+            "source status must be nonblank and contain no NUL"
+        );
+
+        let event = OfferContentsChangedEvent {
+            id: RetailerOfferId::new("offer-1"),
+            content: Vec::new(),
+            language: None,
+        };
+        let error = event.guard().unwrap_err();
+        assert_eq!(
+            error,
+            OfferValidationError::OfferContent(OfferContentError::Empty)
+        );
+        assert_eq!(
+            error.to_string(),
+            "offer content must contain at least one entry"
+        );
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -400,7 +479,7 @@ pub struct OfferFacts {
     pub content: Vec<OfferContent>,
 }
 impl OfferFacts {
-    pub fn guard(&self) -> Result<(), String> {
+    pub fn guard(&self) -> Result<(), OfferValidationError> {
         if let Some(value) = &self.availability {
             value.guard()?;
         }
@@ -422,21 +501,22 @@ pub struct Pricing {
     pub was_price: Option<Money>,
 }
 impl Pricing {
-    pub fn guard(&self) -> Result<(), String> {
+    pub fn guard(&self) -> Result<(), OfferValidationError> {
         guard_was_price(&self.price, self.was_price.as_ref())
     }
 }
 
-pub fn guard_was_price(price: &Money, was_price: Option<&Money>) -> Result<(), String> {
+pub fn guard_was_price(
+    price: &Money,
+    was_price: Option<&Money>,
+) -> Result<(), OfferValidationError> {
     if was_price
         .is_some_and(|was| was.currency() != price.currency() || was.amount() <= price.amount())
     {
-        return Err(err_invalid_was_price());
+        let error = OfferValidationError::InvalidWasPrice;
+        return Err(error);
     }
     Ok(())
-}
-fn err_invalid_was_price() -> String {
-    "was_price must use the current currency and be greater than price".into()
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -504,7 +584,8 @@ impl ApplicationEvent for OfferContentsChangedEvent {
     }
 }
 impl OfferContentsChangedEvent {
-    pub fn guard(&self) -> Result<(), String> {
-        retailer_sauce_offer_content_guard(&self.content, &self.language)
+    pub fn guard(&self) -> Result<(), OfferValidationError> {
+        retailer_sauce_offer_content_guard(&self.content, &self.language)?;
+        Ok(())
     }
 }

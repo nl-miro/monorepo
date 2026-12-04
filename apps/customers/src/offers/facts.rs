@@ -30,7 +30,7 @@ pub(super) fn guard_content(
             description: entry.description.clone(),
         })
         .collect();
-    retailer_sauce_offer_content_guard(&legacy, language)?;
+    retailer_sauce_offer_content_guard(&legacy, language).map_err(|error| error.to_string())?;
     if content
         .iter()
         .any(|entry| entry.url.len() > 2048 || entry.url.contains('\0'))

@@ -40,6 +40,10 @@ Notable changes to this repository. The format follows [Keep a Changelog](https:
 - Offline tools in the `development` app, with root Make targets, that download sitemaps and offer pages from `retailer_sourcing` and run the sitemap and offer stages over the saved files in `DATA_DIR`.
 - Offer data in `retailer_sourcing`: three more offer discovery slices follow each download. `extract_offer_page` extracts the page into JSON with the retailer's architecture, `normalize_offer` normalizes it and `structuralize_offer` structuralizes it, into the `offer_details_extracted`, `offer_details_normalized` and `offer_details_structuralized` tables. A failed step fails its command so it is retried, and a retailer step that panics fails the command instead of the run.
 
+### Changed
+
+- `offers` validation guards return the new `OfferValidationError` instead of `String`: `OfferCreatedEvent`, `OfferFacts`, `Pricing`, `OfferContentsChangedEvent` and `OfferObservation` `guard`, plus `guard_images` and `guard_was_price`. Typed `retailer_sauce` errors (`LocalizationError`, `IdentifierError`, `ContentValidationError`, `OfferContentError`, `SourceStatusError`) are kept as variants, and messages are unchanged. `RetailerOfferError::InvalidObservation` now holds an `OfferValidationError`, `RetailerOfferError` also converts from `OfferContentError`, and it is no longer `Eq`. Callers that need a `String` convert with `.map_err(|error| error.to_string())`; callers that take `impl Display` need no change.
+
 ### Fixed
 
 - Source locales with region EU now provide the European Union regional market
