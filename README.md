@@ -19,7 +19,7 @@ top-level folder is its own Cargo workspace, with its own `Cargo.lock`.
 
 | Crate                     | Purpose                                                                 |
 | ------------------------- | ----------------------------------------------------------------------- |
-| `shared`                  | Shared retailer/extraction types, liveness, and image URL validation    |
+| `shared`                  | Shared retailer/link types, liveness, and image URL validation    |
 | `object_storage_client`   | Async object storage client using REST or GraphQL                       |
 | `inbox_client`            | Blocking HTTP client for a durable inbox, used by HTTP outbox delivery  |
 | `money`                   | Money handling                                                          |
@@ -27,7 +27,10 @@ top-level folder is its own Cargo workspace, with its own `Cargo.lock`.
 | `everyday_infra`          | Serialization and chrono adapters for everyday value types              |
 | `retailer_sauce`          | Retailer integrations                                                   |
 | `retailer_data_extractor` | Extracting data from retailers                                          |
+| `retailers_anker`         | Integration for the Anker retailer                                      |
 | `retailers_mi`            | Integration for the Mi retailer                                         |
+| `retailers_minisforum`    | Integration for the Minisforum retailer                                 |
+| `retailers_ugreen`        | Integration for the Ugreen retailer                                     |
 | `retailers_wip`           | Integration for the WIP retailer                                        |
 | `sitemap`                 | Parsing sitemap XML and building a crawl's sitemap tree                 |
 | `testimony`               | Event sourcing abstractions, aggregate repositories, and query dispatch |
@@ -74,7 +77,7 @@ delivery; preparing them does not contact offers. See
 pipeline runs only when `DATABASE_URL` is set (see below).
 
 `retailer_sourcing` also offers an independent initial fill for all active Anker storefronts except Korea through
-`POST /api/initial-offer-fills`: acquire its public Storefront token, traverse
+`POST /api/initial-fill`: acquire its public Storefront token, traverse
 catalog identifiers in batches of 500, and fetch complete GraphQL details for
 each product. Details are saved in object storage and produce a terminal event;
 they do not enter the existing normalization/export pipeline. See the
@@ -146,7 +149,8 @@ shows exact inbox/command/event/outbox status counts for the three pipeline serv
   The services lockfile pins resolved versions and checksums; no sibling Mulac
   checkout is required. See [ADR 42](docs/adr/0042-published-mulac-crates.md)
   and the [0.5 integration changes](docs/adr/0043-mulac-0-5-integration.md).
-- Access to the `bodul` Cargo registry for the published `retailer_sauce` 0.3.0 package.
+- Access to the `bodul` Cargo registry at `https://bodul-hq.github.io/crates/` for
+  the published retailer integrations and their supporting crates.
 - PostgreSQL 16 or later for `object_storage`, `offers`, and `customer_facing` (separate UTF8 databases), and to run the `retailer_sourcing` pipeline.
 - The `retailer_sourcing` pipeline also requires a running object storage service, configured with `OBJECT_STORAGE_URL` and `OBJECT_STORAGE_TOKEN`; see its [setup](services/retailer_sourcing/README.md).
 - PostgreSQL `pg_trgm`, provisioned in the trusted `customer_facing_extensions` schema before customer-facing migrations; see its README for setup.
@@ -355,7 +359,7 @@ A workflow definition is not evidence of a passing Actions run.
 
 
 Minisforum and Ugreen (including NAS) also support GraphQL initial fills through
-`POST /api/initial-offer-fills`, discovering every advertised country/language
+`POST /api/initial-fill`, discovering every advertised country/language
 context per retailer. Their v2 dumps separate markets into country-language
 subdirectories; existing Anker configurations remain fixed-context. See
 [ADR 59](docs/adr/0059-multi-market-shopify-initial-fills.md).

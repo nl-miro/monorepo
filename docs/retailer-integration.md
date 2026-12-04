@@ -78,8 +78,8 @@ command and emits one event, and the next slice reacts to that event:
 
 | #   | Command              | What it does                                  | Retailer hook it calls                                     |
 | --- | -------------------- | --------------------------------------------- | ---------------------------------------------------------- |
-| 1   | `RetrieveSitemap`    | Downloads the root and child sitemaps         | `sitemap_config`, `sitemap_greylisted`                     |
-| 2   | `ProcessSitemap`     | Builds one sitemap tree from the stored files | `sitemap_config`, `sitemap_greylisted`                     |
+| 1   | `RetrieveSitemap`    | Downloads the root and child sitemaps         | `sitemap_config`, `should_process_sitemap`                     |
+| 2   | `ProcessSitemap`     | Builds one sitemap tree from the stored files | `sitemap_config`, `should_process_sitemap`                     |
 | 3   | `ConsolidateSitemap` | Sorts each URL into a kind of page            | `classify_link`                                            |
 | 4   | `DiscoverOffers`     | Turns every product URL into an offer         | none                                                       |
 | 5   | `DownloadOfferPage`  | Downloads and validates the source            | `offer_request_for`, `validate_offer_download`             |
@@ -101,8 +101,8 @@ filenames. For these markets, follow the source contract and fixtures in
 
 ```
 services/retailer_sourcing
-  sitemap_discovery/mod.rs   struct Retailers   (sitemap hooks)
-  offer_discovery/mod.rs     struct Retailers   (extract, normalize, structuralize; panics caught)
+  steps/sitemap/mod.rs       struct Retailers   (sitemap hooks)
+  steps/processing-offers/mod.rs     struct Retailers   (extract, normalize, structuralize; panics caught)
         │
         ▼
 lib/retailer_data_extractor/src/lib.rs          facade: <hook>_for(code, …)
@@ -124,13 +124,17 @@ once its crate's registry has an arm for it.
 
 ### Shared crates
 
+Pipeline configuration and stage result types are owned by `retailer_sauce`
+and exported at its root and in its prelude. `shared` retains retailer codes
+and link kinds. See [ADR 92](adr/0092-retailer-pipeline-type-ownership.md).
+
 | Crate                     | What a storefront uses from it                                                                                                                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shared`                  | `RetailerCode`, `SitemapConfig { sitemap_url }`, `NormalizedData`, `link::LinkKind`                                                                                 |
+| `shared`                  | `RetailerCode`, `link::LinkKind`                                                                                 |
 | `html_extractor`          | `Architecture`, `collection`, `particle`, `trash`, `Attr`; `Backend` in tests; its `serde_json`                                                                     |
-| `retailer_sauce`          | `shopify::shopify_from_location`, `structuralized::StructuralizedData`, `availability::Availability`, `item_condition::ItemCondition`, `identifier::{Gtin, Sku, …}` |
+| `retailer_sauce`          | `SitemapConfig`, `NormalizedData`, `StructuralizedData`, `OfferDetailsConfig`, `shopify::links::classify_shopify_link`, `availability::Availability`, `item_condition::ItemCondition`, `identifier::{Gtin, Sku, …}` |
 | `money` (`lib/money`)     | `Money::from_raw(amount, currency)`, stored as minor units                                                                                                          |
-| `sitemap` (`lib/sitemap`) | Not called by storefronts. It builds the tree using the storefront's `sitemap_greylisted`                                                                           |
+| `sitemap` (`lib/sitemap`) | Not called by storefronts. It builds the tree using the storefront's `should_process_sitemap`                                                                           |
 
 ## 3. Storefront module layout
 
@@ -140,7 +144,7 @@ lib_retailers_anker/src/ankerau/
 ├── prelude.rs                  the storefront's only public surface: v1 functions renamed to *_v1
 ├── sitemap/
 │   ├── mod.rs                  //! Sitemap for this retailer.  pub mod v1;
-│   └── v1/mod.rs               sitemap_config, sitemap_greylisted, sitemap_pause, classify_link
+│   └── v1/mod.rs               sitemap_config, should_process_sitemap, sitemap_pause, classify_link
 ├── offer_details/
 │   ├── mod.rs                  //! Offer details for this retailer.  pub mod v1;
 │   └── v1/
@@ -177,7 +181,7 @@ Rules:
   };
   pub use super::sitemap::v1::{
       classify_link as classify_link_v1, sitemap_config as sitemap_config_v1,
-      sitemap_greylisted as sitemap_greylisted_v1, sitemap_pause as sitemap_pause_v1,
+      should_process_sitemap as sitemap_greylisted_v1, sitemap_pause as sitemap_pause_v1,
   };
   ```
 
@@ -189,11 +193,11 @@ middle one the prelude name the registry calls.
 | `v1` function                                          | Prelude name                    | Returns                                    |
 | ------------------------------------------------------ | ------------------------------- | ------------------------------------------ |
 | `sitemap::v1::sitemap_config()`                        | `sitemap_config_v1`             | `SitemapConfig`                            |
-| `sitemap::v1::sitemap_greylisted(url: &str)`           | `sitemap_greylisted_v1`         | `bool`: `true` downloads the child sitemap |
+| `sitemap::v1::should_process_sitemap(url: &str)`           | `sitemap_greylisted_v1`         | `bool`: `true` downloads the child sitemap |
 | `sitemap::v1::sitemap_pause()`                         | `sitemap_pause_v1`              | Legacy `Duration`; not used by the service |
 | `sitemap::v1::classify_link(url, source, image_count)` | `classify_link_v1`              | `LinkKind`                                 |
 | `offer_details::v1::architecture()`                    | `offer_detail_architecture_v1`  | `html_extractor::io::Architecture`         |
-| `offer_details::v1::normalize(json: &str)`             | `offer_detail_normalize_v1`     | `Result<shared::NormalizedData, String>`   |
+| `offer_details::v1::normalize(json: &str)`             | `offer_detail_normalize_v1`     | `Result<retailer_sauce::NormalizedData, String>`   |
 | `offer_details::v1::structuralize(json: &str)`         | `offer_detail_structuralize_v1` | `Result<StructuralizedData, String>`       |
 
 The registry functions wrap each in `Option`, `None` meaning "not my
@@ -220,14 +224,17 @@ ankerau, `lib_retailers_anker/src/ankerau/sitemap/v1/mod.rs`:
 
 ```rust
 pub fn sitemap_config() -> SitemapConfig {
-    SitemapConfig {
-        sitemap_url: vec!["https://www.anker.com/sitemap.xml".to_string()],
-    }
+    SitemapConfig::new(
+        vec!["https://www.anker.com/sitemap.xml".to_string()],
+        1,
+        should_process_sitemap,
+        classify_link,
+    )
 }
 
 /// Whether the crawl downloads the child sitemap at `url`. Root sitemaps are
 /// always downloaded; drop one from [`sitemap_config`] instead.
-pub fn sitemap_greylisted(_url: &str) -> bool {
+pub fn should_process_sitemap(_url: &str) -> bool {
     true
 }
 
@@ -262,11 +269,11 @@ Rules:
 
 - **`sitemap_config`**: the root sitemaps only. The crawl follows child
   sitemaps by itself.
-- **`sitemap_greylisted`**: return `false` for child sitemaps that should not
+- **`should_process_sitemap`**: return `false` for child sitemaps that should not
   be downloaded. Most Shopify stores skip their metaobject sitemaps:
 
   ```rust
-  pub fn sitemap_greylisted(url: &str) -> bool {
+  pub fn should_process_sitemap(url: &str) -> bool {
       // we are skipping any sitemap file having `metaobject` in filename
       !url.contains("metaobject")
   }
@@ -298,7 +305,7 @@ Rules:
     other rule. ankerau's guard is the `starts_with("https://www.anker.com/au/")`
     check.
   - Compare in lowercase.
-  - On Shopify, fall back to `retailer_sauce::prelude::shopify_from_location`
+  - On Shopify, fall back to `retailer_sauce::prelude::classify_shopify_link`
     (`/products/`, `/collections/`, `/pages/`, `/blogs/`) after the
     storefront-specific exclusions. See
     `lib_retailers_minisforum/src/minisforumau/sitemap/v1/mod.rs` for that
@@ -495,7 +502,7 @@ storefront names mapped to plain ones, metadata the system doesn't need dropped.
 ankerau, `offer_details/v1/mod.rs`:
 
 ```rust
-pub fn normalize(json: &str) -> Result<shared::NormalizedData, String> {
+pub fn normalize(json: &str) -> Result<retailer_sauce::NormalizedData, String> {
     let raw: AnkerAuRawDocument = serde_json::from_str(json).map_err(|e| e.to_string())?;
 
     let normalized = AnkerAuNormalizedDocument::from_raw(raw)
@@ -503,7 +510,7 @@ pub fn normalize(json: &str) -> Result<shared::NormalizedData, String> {
 
     let document_json = serde_json::to_string(&normalized).map_err(|e| e.to_string())?;
 
-    Ok(shared::NormalizedData::just_document_json(
+    Ok(retailer_sauce::NormalizedData::just_document_json(
         document_json,
     ))
 }
@@ -660,7 +667,7 @@ What success looks like:
 - `process-offer-details` reports no failed pages for the storefront.
 - `process-sitemap-sources` prints `<slug> <id>: N URLs from F files, 0 files
   unused` with N greater than 0 and no `left out of the tree` lines. Files
-  unused should be explained by `sitemap_greylisted`.
+  unused should be explained by `should_process_sitemap`.
 - `consolidate-sitemap-sources` prints `<slug> <id>: P products, …, U
   unknown` with P greater than 0. Look at every `unknown` URL in
   `sitemaps/consolidate/<id>.json`: add a rule or a test for each group, or
