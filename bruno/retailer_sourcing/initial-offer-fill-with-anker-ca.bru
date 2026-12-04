@@ -1,0 +1,33 @@
+meta {
+  name: Testing two examples of HTML in GraphQL for each retailer
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{retailerSourcingBaseUrl}}/api/initial-fill
+  body: json
+  auth: none
+}
+
+body:json {
+  [
+    "ankerau",
+    "ankerca",
+    "ankerde",
+    "ankereu",
+    "minisforumau",
+    "minisforumjp",
+    "minisforumca",
+    "minisforumfr",
+    "ugreenca",
+    "ugreenjp",
+    "ugreenfr",
+    "ugreennasau"
+  ]
+}
+
+docs {
+  Queues initial fills for the listed retailers. Ugreen Australia uses the
+  Ugreen NAS Australia storefront (ugreennasau).
+}

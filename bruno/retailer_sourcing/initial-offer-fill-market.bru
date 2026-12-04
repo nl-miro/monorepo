@@ -5,13 +5,13 @@ meta {
 }
 
 post {
-  url: {{retailerSourcingBaseUrl}}/api/initial-offer-fills
+  url: {{retailerSourcingBaseUrl}}/api/initial-fill
   body: json
   auth: none
 }
 
 body:json {
-  { "retailers": ["{{retailerCode}}"] }
+  ["{{retailerCode}}"]
 }
 
 vars:pre-request {
@@ -19,9 +19,6 @@ vars:pre-request {
 }
 
 docs {
-  Queues an initial fill for the selected active Anker retailer (Korea excluded)
-  and returns its retailer and run_id in fills. Commands run through the existing
-  workers or POST /api/commands/run. Run POST /api/events/run to advance reactions:
-  token acquisition where required, batches of up to 500 product IDs, then one
-  complete GraphQL fetch per product. OfferDetailsFetched is terminal.
+  The service attempts to dispatch one initial-fill command per retailer code,
+  then returns 202 Accepted with an empty body.
 }
