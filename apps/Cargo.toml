@@ -9,7 +9,8 @@ members = [
 [workspace.dependencies]
 poem = "3.1.12"
 reqwest = { version = "0.13.5", features = ["json"] }
+retailer_sauce = { version = "0.7.0", registry = "bodul" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-shared = { version = "0.1.1", registry = "bodul" }
+shared = { version = "0.2.0", registry = "bodul" }
 tokio = { version = "1.53.2", features = ["macros", "rt-multi-thread", "signal"] }

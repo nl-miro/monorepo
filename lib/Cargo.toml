@@ -14,12 +14,12 @@ retailers_wip = { path = "retailers_wip" }
 graphql_client = "0.16.0"
 scraper = { version = "0.27.0", default-features = false }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "serde"] }
-everyday = { version = "0.1.0", registry = "bodul" }
+everyday = { version = "0.1.1", registry = "bodul" }
 html-extractor = { version = "0.3.3-dev.2", registry = "null-labs-hq" }
 money = { version = "0.1.2", registry = "bodul" }
-retailer_sauce = { version = "0.3.0", registry = "bodul" }
+retailer_sauce = { version = "0.7.0", registry = "bodul" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-shared = { version = "0.1.1", registry = "bodul" }
+shared = { version = "0.2.0", registry = "bodul" }
 thiserror = "2.0.20"
 url = "2.5.8"
