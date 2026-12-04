@@ -8,6 +8,7 @@ use offer_content::sort;
 use retailer_sauce::prelude::Localization;
 use serde_json::from_value;
 use serde_json::to_value;
+use std::fmt::Display;
 use std::io::Error as StdIoError;
 
 use diesel::{
@@ -118,8 +119,8 @@ fn write_inner(
         .execute(connection)
 }
 
-pub(super) fn error(message: String) -> Error {
-    Error::DeserializationError(StdIoError::other(message).into())
+pub(super) fn error(error: impl Display) -> Error {
+    Error::DeserializationError(StdIoError::other(error.to_string()).into())
 }
 
 #[cfg(test)]

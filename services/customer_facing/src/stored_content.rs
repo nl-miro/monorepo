@@ -33,7 +33,8 @@ impl StoredContent {
             .collect()
     }
     pub fn guard(&self) -> Result<(), String> {
-        offer_content_guard(&self.contents(), &self.selected_language)?;
+        offer_content_guard(&self.contents(), &self.selected_language)
+            .map_err(|error| error.to_string())?;
         if self
             .entries
             .iter()
