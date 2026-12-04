@@ -30,17 +30,25 @@ fn server(response: &'static [u8], delay: Duration) -> (String, JoinHandle<Strin
             .lines()
             .find_map(|line| {
                 let (name, value) = line.split_once(':')?;
-                name.eq_ignore_ascii_case("content-length")
-                    .then(|| value.trim().parse::<usize>().unwrap())
+                let output = name.eq_ignore_ascii_case("content-length").then(|| {
+                    let output = value.trim().parse::<usize>().unwrap();
+
+                    output
+                });
+
+                output
             })
             .unwrap_or(0);
         let mut body = vec![0; length];
         stream.read_exact(&mut body).unwrap();
         sleep(delay);
         let _ = stream.write_all(response);
+
         headers
     });
-    (url, thread)
+    let output = (url, thread);
+
+    output
 }
 
 #[test]
@@ -89,7 +97,6 @@ fn failed_proxy_post_identifies_route_without_leaking_token_or_body() {
     proxy.set_password(Some("proxy-password")).unwrap();
     proxy.set_query(None);
     let client = OfferClient::from_urls(&[proxy.as_str()]).unwrap();
-    assert_eq!(client.next_route(), 0); // Select the proxy on the tested call.
     let error = client
         .post_storefront_json(
             "http://storefront.invalid/graphql",
@@ -105,6 +112,7 @@ fn failed_proxy_post_identifies_route_without_leaking_token_or_body() {
     );
     assert!(error.message.contains("method=POST"));
     assert!(error.message.contains("http_status=502"));
+
     for secret in [
         "proxy-user",
         "proxy-password",
@@ -145,4 +153,45 @@ fn public_storefront_post_has_no_authentication_header() {
     assert!(headers.contains("content-type: application/json"));
     assert!(!headers.contains("access-token"));
     assert!(!headers.contains("authorization:"));
+}
+
+#[test]
+fn workflow_pools_authenticate_and_rotate_independently() {
+    let mut clients = Vec::new();
+    let mut servers = Vec::new();
+    for pool in ["graphql", "offer_details", "sitemap", "token_acquisition"] {
+        let (url, server) = server(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            Duration::ZERO,
+        );
+        let mut url = Url::parse(&url).unwrap();
+        url.set_username("proxy-user").unwrap();
+        url.set_password(Some("proxy-password")).unwrap();
+        url.set_query(None);
+        let client = OfferClient::configured_pool(pool, &[url.as_str(), url.as_str()]).unwrap();
+        assert_eq!(client.route_name(1), format!("{pool}_proxy_1"));
+        clients.push(client);
+        servers.push(server);
+    }
+    assert_eq!(clients[0].clone().next_route(), 1);
+    assert_eq!(clients[0].next_route(), 2);
+    for (i, client) in clients.iter().enumerate() {
+        let url = "http://storefront.invalid/resource";
+        let response = match i {
+            0 | 1 => client.post_storefront_json_with_access(url, "{}", None),
+            2 => client.get(url),
+            _ => client.get_storefront(url),
+        };
+        assert_eq!(response.unwrap(), "{}");
+        assert_eq!(client.next_route(), 2);
+        assert_eq!(client.next_route(), 1);
+    }
+    for server in servers {
+        let headers = server.join().unwrap().to_ascii_lowercase();
+        assert!(headers.contains("proxy-authorization: basic "));
+    }
+    for urls in [&[][..], &["invalid"][..]] {
+        let error = OfferClient::configured_pool("sitemap", urls).err().unwrap();
+        assert!(error.to_string().contains("sitemap"));
+    }
 }

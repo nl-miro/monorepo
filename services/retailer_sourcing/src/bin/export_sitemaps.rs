@@ -1,3 +1,5 @@
+#![allow(clippy::let_and_return)]
+
 //! Writes each retailer's latest sitemap crawl to `<data_dir>/<retailer>/sitemap`, one folder
 //! per stage, each named for the crawl's retrieval id:
 //!
@@ -73,24 +75,47 @@ struct CrawlRecord {
 fn fetch_crawl(record: CrawlRecord, objects: &ObjectStorage) -> Result<Crawl, String> {
     let body = objects
         .get(PROCESSED_SITEMAPS_BUCKET, record.id, &record.storage.0)
-        .map_err(|e| e.to_string())?;
-    let document = from_str(&body).map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let output = e.to_string();
+
+            output
+        })?;
+    let document = from_str(&body).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
     let content = match (record.consolidated_id, record.consolidated_storage) {
         (Some(id), Some(storage)) => {
             let body = objects
                 .get(CONSOLIDATED_SITEMAPS_BUCKET, id, &storage.0)
-                .map_err(|e| e.to_string())?;
-            Some(from_str(&body).map_err(|e| e.to_string())?)
+                .map_err(|e| {
+                    let output = e.to_string();
+
+                    output
+                })?;
+
+            Some(from_str(&body).map_err(|e| {
+                let output = e.to_string();
+
+                output
+            })?)
         }
         (None, None) => None,
-        _ => return Err("incomplete consolidated sitemap reference".into()),
+        _ => {
+            let output = "incomplete consolidated sitemap reference".into();
+
+            return Err(output);
+        }
     };
-    Ok(Crawl {
+    let crawl = Crawl {
         retailer_code: record.retailer_code,
         retrieval_id: record.retrieval_id,
         document,
         content,
-    })
+    };
+
+    Ok(crawl)
 }
 
 struct Source {
@@ -121,28 +146,50 @@ fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or("usage: export_sitemaps <data_dir>")?;
     let database_url = var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set")?;
-    let runtime = Runtime::new().map_err(|error| error.to_string())?;
-    let objects =
-        ObjectStorage::from_env(runtime.handle().clone()).map_err(|error| error.to_string())?;
-    let mut connection = PgConnection::establish(&database_url).map_err(|e| e.to_string())?;
+    let runtime = Runtime::new().map_err(|error| {
+        let output = error.to_string();
 
-    let crawls: Vec<CrawlRecord> = sql_query(CRAWLS_QUERY)
-        .load(&mut connection)
-        .map_err(|e| e.to_string())?;
+        output
+    })?;
+    let objects = ObjectStorage::from_env(runtime.handle().clone()).map_err(|error| {
+        let output = error.to_string();
+
+        output
+    })?;
+    let mut connection = PgConnection::establish(&database_url).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+
+    let crawls: Vec<CrawlRecord> = sql_query(CRAWLS_QUERY).load(&mut connection).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
 
     drop(connection);
     let mut exported = 0;
     let mut skipped = 0;
     for record in crawls {
         let crawl = fetch_crawl(record, &objects)?;
-        let mut connection = PgConnection::establish(&database_url).map_err(|e| e.to_string())?;
+        let mut connection = PgConnection::establish(&database_url).map_err(|e| {
+            let output = e.to_string();
+
+            output
+        })?;
         let records: Vec<SourceRecord> = sql_query(SOURCES_QUERY)
             .bind::<SqlUuid, _>(crawl.retrieval_id)
             .load(&mut connection)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                let output = e.to_string();
+
+                output
+            })?;
 
         drop(connection);
         let sources = fetch_sources(records, &objects, crawl.retrieval_id)?;
+
         match write_crawl(&data_dir, &crawl, &sources) {
             Ok(()) => {
                 println!(
@@ -169,6 +216,7 @@ fn run() -> Result<(), String> {
         "exported {exported} sitemaps to {}, skipped {skipped}",
         data_dir.display()
     );
+
     Ok(())
 }
 
@@ -178,44 +226,68 @@ fn fetch_sources(
     retrieval_id: Uuid,
 ) -> Result<Vec<Source>, String> {
     if records.is_empty() {
-        return Err(format!(
-            "crawl {retrieval_id} has no raw sources; retrieve fresh sitemaps after the object-storage cutover"
-        ));
+        {
+            let message = format!(
+                "crawl {retrieval_id} has no raw sources; retrieve fresh sitemaps after the object-storage cutover"
+            );
+
+            return Err(message);
+        };
     }
-    records
+    let output = records
         .into_iter()
         .map(|record| {
             let body = objects
                 .get(RAW_SITEMAPS_BUCKET, record.id, &record.storage.0)
-                .map_err(|e| e.to_string())?;
-            Ok(Source {
+                .map_err(|e| {
+                    let output = e.to_string();
+
+                    output
+                })?;
+            let source = Source {
                 url: record.url,
                 body,
-            })
+            };
+
+            Ok(source)
         })
-        .collect()
+        .collect();
+
+    output
 }
 
 fn write_crawl(data_dir: &Path, crawl: &Crawl, sources: &[Source]) -> Result<(), String> {
-    let retailer =
-        RetailerCode::try_from(crawl.retailer_code.as_str()).map_err(|e| e.to_string())?;
-    let dir = data_dir.join(retailer.as_str()).join("sitemap");
+    let rc = RetailerCode::try_from(crawl.retailer_code.as_str()).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+    let dir = data_dir.join(rc.as_str()).join("sitemap");
 
     // Named before anything is written, so a crawl whose URLs collide leaves no partial export.
     let mut named = BTreeMap::new();
     for source in sources {
         let name = file_name(&source.url)?;
+
         if let Some(other) = named.insert(name.clone(), source) {
-            return Err(format!(
-                "{} and {} would both be written to {name}",
-                other.url, source.url
-            ));
+            {
+                let message = format!(
+                    "{} and {} would both be written to {name}",
+                    other.url, source.url
+                );
+
+                return Err(message);
+            };
         }
     }
 
     let retrieval_id = crawl.retrieval_id.to_string();
     let sources_dir = dir.join("sources").join(&retrieval_id);
-    create_dir_all(&sources_dir).map_err(|e| e.to_string())?;
+    create_dir_all(&sources_dir).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
     for (name, source) in named {
         write(&sources_dir.join(name), &source.body)?;
     }
@@ -224,17 +296,33 @@ fn write_crawl(data_dir: &Path, crawl: &Crawl, sources: &[Source]) -> Result<(),
     if let Some(content) = &crawl.content {
         write_json(&dir.join("consolidated"), &retrieval_id, content)?;
     }
+
     Ok(())
 }
 
 fn write_json(dir: &Path, retrieval_id: &str, value: &Value) -> Result<(), String> {
-    create_dir_all(dir).map_err(|e| e.to_string())?;
-    let json = to_string_pretty(value).map_err(|e| e.to_string())?;
+    create_dir_all(dir).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+    let json = to_string_pretty(value).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+
     write(&dir.join(format!("{retrieval_id}.json")), &json)
 }
 
 fn write(path: &Path, contents: &str) -> Result<(), String> {
-    fs_write(path, contents).map_err(|e| format!("{}: {e}", path.display()))
+    let output = fs_write(path, contents).map_err(|e| {
+        let message = format!("{}: {e}", path.display());
+
+        message
+    });
+
+    output
 }
 
 /// The decoded URL path with `/` replaced by `-`, as for offer pages, followed by the query with
@@ -242,19 +330,36 @@ fn write(path: &Path, contents: &str) -> Result<(), String> {
 /// `https://www.ankerjapan.com/sitemap_products_1.xml?from=1&to=2` becomes
 /// `sitemap_products_1_from=1_to=2.xml`.
 fn file_name(url: &str) -> Result<String, String> {
-    let url = Url::parse(url).map_err(|e| e.to_string())?;
+    let url = Url::parse(url).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
     // Decoded, since percent-encoded non-Latin paths exceed the 255-byte limit
     // on file names.
     let path = percent_decode_str(url.path()).decode_utf8_lossy();
     let path = path.trim_matches('/').replace('/', "-");
     if path.is_empty() {
-        return Err("the URL has no path".to_string());
+        {
+            let output = "the URL has no path".to_string();
+
+            return Err(output);
+        };
     }
 
     let stem = path.strip_suffix(".xml").unwrap_or(&path);
+
     match url.query().filter(|query| !query.is_empty()) {
-        Some(query) => Ok(format!("{stem}_{}.xml", query.replace('&', "_"))),
-        None => Ok(format!("{stem}.xml")),
+        Some(query) => {
+            let message = format!("{stem}_{}.xml", query.replace('&', "_"));
+
+            Ok(message)
+        }
+        None => {
+            let message = format!("{stem}.xml");
+
+            Ok(message)
+        }
     }
 }
 
@@ -319,14 +424,16 @@ mod tests {
         let body = "<urlset>ž 🔎</urlset>";
         let object_id = objects.create(RAW_SITEMAPS_BUCKET, id, body).unwrap();
         let records = || {
-            vec![SourceRecord {
+            let items = vec![SourceRecord {
                 id,
                 url: "https://shop.test/sitemap.xml".into(),
                 storage: JsonJson(ObjectStorageMetadata {
                     content_size: body.len() as u64,
                     object_storage_id: object_id,
                 }),
-            }]
+            }];
+
+            items
         };
         let crawl = Crawl {
             retailer_code: "ankerau".into(),
@@ -357,10 +464,12 @@ mod tests {
         let document = serde_json_json!({"urls": ["ž 🔎"]});
         let content = serde_json_json!({"product": ["https://shop.test/a"]});
         let upload = |bucket, id, body: &str| {
-            JsonJson(ObjectStorageMetadata {
+            let json_json = JsonJson(ObjectStorageMetadata {
                 content_size: body.len() as u64,
                 object_storage_id: objects.create(bucket, id, body).unwrap(),
-            })
+            });
+
+            json_json
         };
         let storage = upload(PROCESSED_SITEMAPS_BUCKET, id, &document.to_string());
         let consolidated_storage = upload(
@@ -368,13 +477,17 @@ mod tests {
             consolidated_id,
             &content.to_string(),
         );
-        let record = || CrawlRecord {
-            id,
-            retailer_code: "ankerau".into(),
-            retrieval_id: Uuid::now_v7(),
-            storage: storage.clone(),
-            consolidated_id: Some(consolidated_id),
-            consolidated_storage: Some(consolidated_storage.clone()),
+        let record = || {
+            let crawl_record = CrawlRecord {
+                id,
+                retailer_code: "ankerau".into(),
+                retrieval_id: Uuid::now_v7(),
+                storage: storage.clone(),
+                consolidated_id: Some(consolidated_id),
+                consolidated_storage: Some(consolidated_storage.clone()),
+            };
+
+            crawl_record
         };
         let crawl = fetch_crawl(record(), &objects).unwrap();
         assert_eq!(crawl.document, document);

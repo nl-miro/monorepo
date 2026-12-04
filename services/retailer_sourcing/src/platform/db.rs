@@ -15,7 +15,7 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
-    #[error("database connection failed: {0}")]
+    #[error("database connection failed")]
     Pool(#[from] PoolError),
 
     #[error("database migration failed: {0}")]
@@ -31,7 +31,11 @@ pub fn connect(database_url: &str) -> Result<DbPool, DbError> {
 
     pool.get()?
         .run_pending_migrations(MIGRATIONS)
-        .map_err(|error| DbError::Migration(error.to_string()))?;
+        .map_err(|error| {
+            let db_error = DbError::Migration(error.to_string());
+
+            db_error
+        })?;
 
     Ok(pool)
 }
@@ -41,10 +45,22 @@ pub fn connect(database_url: &str) -> Result<DbPool, DbError> {
 pub fn describe(error: &Error) -> String {
     match error {
         Error::DatabaseError(_, information) => match information.details() {
-            Some(details) => format!("{}: {details}", information.message()),
-            None => information.message().to_string(),
+            Some(details) => {
+                let message = format!("{}: {details}", information.message());
+
+                message
+            }
+            None => {
+                let output = information.message().to_string();
+
+                output
+            }
         },
-        error => error.to_string(),
+        error => {
+            let output = error.to_string();
+
+            output
+        }
     }
 }
 
@@ -81,10 +97,12 @@ mod tests {
     }
 
     fn unique_violation(details: Option<&'static str>) -> Error {
-        Error::DatabaseError(
+        let error = Error::DatabaseError(
             DatabaseErrorKind::UniqueViolation,
             Box::new(Information(details)),
-        )
+        );
+
+        error
     }
 
     #[test]

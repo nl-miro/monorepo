@@ -21,8 +21,10 @@ pub fn register(_bus: &mut Bus, _platform: &Platform) {}
 /// Development's HTTP routes, to nest under `/api`. Each needs the bearer
 /// token.
 pub fn routes() -> OpenApiRouter<AppState> {
-    sitemaps_routes()
+    let output = sitemaps_routes()
         .merge(offer_details_routes())
         .merge(offer_details_v2_routes())
-        .route_layer(from_fn(require_bearer_token))
+        .route_layer(from_fn(require_bearer_token));
+
+    output
 }

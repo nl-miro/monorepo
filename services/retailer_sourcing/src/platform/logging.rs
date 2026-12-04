@@ -43,14 +43,20 @@ pub struct LogGuards {
 }
 
 fn is_timing(metadata: &Metadata<'_>) -> bool {
-    metadata.target() == TIMING_TARGET
+    let output = metadata.target() == TIMING_TARGET;
+
+    output
 }
 
 /// Installs the logging subscriber. Call it once, first thing in `main`, and
 /// keep the returned guards alive.
 #[must_use]
 pub fn init() -> LogGuards {
-    let log_dir = var("LOG_DIR").unwrap_or_else(|_| DEFAULT_LOG_DIR.to_string());
+    let log_dir = var("LOG_DIR").unwrap_or_else(|_| {
+        let output = DEFAULT_LOG_DIR.to_string();
+
+        output
+    });
     // If the folder can't be created, the file writers report it; stderr still
     // works.
     let _ = create_dir_all(&log_dir);
@@ -60,8 +66,11 @@ pub fn init() -> LogGuards {
     let (timing_writer, timing_guard) =
         non_blocking(tracing_appender_rolling_daily(&log_dir, TIMING_FILE_PREFIX));
 
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        let env_filter = EnvFilter::new(DEFAULT_FILTER);
+
+        env_filter
+    });
 
     // Plain text everywhere: a span's fields are formatted once and shared by
     // every output, so colours on stderr would leak escape codes into the files.
@@ -87,8 +96,10 @@ pub fn init() -> LogGuards {
         .with(timing_file)
         .try_init();
 
-    LogGuards {
+    let log_guards = LogGuards {
         _main: main_guard,
         _timing: timing_guard,
-    }
+    };
+
+    log_guards
 }

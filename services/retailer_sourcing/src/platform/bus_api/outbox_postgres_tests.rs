@@ -47,10 +47,12 @@ fn snapshot(db: &Database) -> Value {
 pub(crate) fn state(db: &Database, url: &str) -> AppState {
     let publisher = OffersPublisher::new(url, Handle::current()).unwrap();
     let service = AsyncOutboxService::from_postgres(db.pool.clone(), Arc::new(publisher));
-    AppState {
+    let app_state = AppState {
         outbox: Some(OutboxAdapter::new(service)),
         ..Default::default()
-    }
+    };
+
+    app_state
 }
 
 pub(crate) async fn inbox(db: &Database) -> TestServer {
@@ -65,6 +67,7 @@ pub(crate) async fn inbox(db: &Database) -> TestServer {
             ),
         )
         .with_state(adapter);
+
     serve(app).await
 }
 
@@ -202,8 +205,10 @@ async fn a_lost_acceptance_response_retries_the_same_inbox_message() {
         post(move |request: SubmitInbox| {
             let adapter = adapter.clone();
             let first = first.clone();
+
             async move {
                 let stored = adapter.submit(request).await.unwrap();
+
                 if first.swap(false, Ordering::SeqCst) {
                     StatusCode::INTERNAL_SERVER_ERROR.into_response()
                 } else {

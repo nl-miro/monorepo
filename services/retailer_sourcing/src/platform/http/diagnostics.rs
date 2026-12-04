@@ -18,17 +18,27 @@ const TRUNCATED: &str = " [truncated]";
 /// A diagnostic URL, not a URL to send: omit userinfo, query and fragment.
 pub fn safe_url(value: &str) -> String {
     let Ok(mut url) = Url::parse(value) else {
-        return "[invalid URL]".into();
+        {
+            let output = "[invalid URL]".into();
+
+            return output;
+        };
     };
     if !matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h") || url.host_str().is_none()
     {
-        return "[invalid URL]".into();
+        {
+            let output = "[invalid URL]".into();
+
+            return output;
+        };
     }
     let _ = url.set_username("");
     let _ = url.set_password(None);
     url.set_query(None);
     url.set_fragment(None);
-    url.to_string()
+    let output = url.to_string();
+
+    output
 }
 
 /// Also sanitize URLs embedded in a library's error text, including redirect targets.
@@ -37,18 +47,34 @@ fn sanitize_urls(text: &str) -> String {
     let mut output = String::new();
     while let Some(separator) = remaining.find("://") {
         let start = remaining[..separator]
-            .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.'))
-            .map_or(0, |i| i + remaining[i..].chars().next().unwrap().len_utf8());
+            .rfind(|c: char| {
+                let output = !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.');
+
+                output
+            })
+            .map_or(0, |i| {
+                let output = i + remaining[i..].chars().next().unwrap().len_utf8();
+
+                output
+            });
         let end = remaining[separator + 3..]
             .find(|c: char| {
-                c.is_whitespace() || matches!(c, '\'' | '"' | '`' | '<' | '>' | ')' | '}')
+                let output =
+                    c.is_whitespace() || matches!(c, '\'' | '"' | '`' | '<' | '>' | ')' | '}');
+
+                output
             })
-            .map_or(remaining.len(), |i| separator + 3 + i);
+            .map_or(remaining.len(), |i| {
+                let output = separator + 3 + i;
+
+                output
+            });
         output.push_str(&remaining[..start]);
         output.push_str(&safe_url(&remaining[start..end]));
         remaining = &remaining[end..];
     }
     output.push_str(remaining);
+
     output
 }
 
@@ -61,6 +87,7 @@ fn bounded(mut text: String, limit: usize) -> String {
         text.truncate(end);
         text.push_str(TRUNCATED);
     }
+
     text
 }
 
@@ -86,13 +113,24 @@ impl Request {
             secrets: Vec::new(),
         };
         request.redact_url_values(url);
+
         request
     }
 
     pub(super) fn redact(&mut self, value: &str) {
-        if !value.is_empty() && !self.secrets.iter().any(|old| old == value) {
+        if !value.is_empty()
+            && !self.secrets.iter().any(|old| {
+                let output = old == value;
+
+                output
+            })
+        {
             self.secrets.push(value.into());
-            self.secrets.sort_by_key(|value| Reverse(value.len()));
+            self.secrets.sort_by_key(|value| {
+                let reverse = Reverse(value.len());
+
+                reverse
+            });
         }
     }
 
@@ -109,6 +147,7 @@ impl Request {
             for (_, value) in url.query_pairs() {
                 self.redact(&value);
             }
+
             if let Some(query) = url.query() {
                 for pair in query.split('&') {
                     if let Some((_, value)) = pair.split_once('=') {
@@ -137,18 +176,32 @@ impl Request {
         while let Some((position, secret)) = self
             .secrets
             .iter()
-            .filter_map(|secret| remaining.find(secret).map(|position| (position, secret)))
-            .min_by_key(|(position, secret)| (*position, Reverse(secret.len())))
+            .filter_map(|secret| {
+                let output = remaining.find(secret).map(|position| {
+                    let output = (position, secret);
+
+                    output
+                });
+
+                output
+            })
+            .min_by_key(|(position, secret)| {
+                let output = (*position, Reverse(secret.len()));
+
+                output
+            })
         {
             redacted.push_str(&remaining[..position]);
             redacted.push_str("[redacted]");
             remaining = &remaining[position + secret.len()..];
         }
         redacted.push_str(remaining);
-        redacted
+        let output = redacted
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
-            .collect()
+            .collect();
+
+        output
     }
 
     pub(super) fn failure(
@@ -202,7 +255,9 @@ impl Request {
         info!(target: TIMING_TARGET, kind="fetch", request_id=%self.id, method=self.method,
             url=endpoint, route, proxy_endpoint=proxy, stage, elapsed_ms, http_status=?status,
             dns, connect, timeout, status="error");
-        FetchError { message }
+        let fetch_error = FetchError { message };
+
+        fetch_error
     }
 
     pub(super) fn success(&self, status: u16) {
@@ -243,7 +298,13 @@ mod tests {
     }
     impl Error for Cause {
         fn source(&self) -> Option<&(dyn Error + 'static)> {
-            self.source.as_deref().map(|value| value as &dyn Error)
+            let output = self.source.as_deref().map(|value| {
+                let output = value as &dyn Error;
+
+                output
+            });
+
+            output
         }
     }
 
@@ -252,6 +313,7 @@ mod tests {
     impl Write for Capture {
         fn write(&mut self, bytes: &[u8]) -> StdIoResult<usize> {
             self.0.lock().unwrap().extend_from_slice(bytes);
+
             Ok(bytes.len())
         }
         fn flush(&mut self) -> StdIoResult<()> {
@@ -266,7 +328,9 @@ mod tests {
     }
     impl Capture {
         fn text(&self) -> String {
-            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+            let output = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+
+            output
         }
     }
 
@@ -309,6 +373,7 @@ mod tests {
             );
             request.proxy("http://proxy-user:proxy-password@proxy.example:8888?key=proxy-query");
             request.redact("storefront-token");
+
             request.failure("send", &Cause {
                 message: "send failed at https://alice:secret@example.com/graphql?key=query-secret#fragment-secret".into(),
                 source: Some(Box::new(Cause {
@@ -347,6 +412,7 @@ mod tests {
             assert!(output.contains("example.com/graphql"));
             assert!(output.contains("proxy_1"));
             assert!(output.contains("send"));
+
             for secret in [
                 "alice",
                 "secret",

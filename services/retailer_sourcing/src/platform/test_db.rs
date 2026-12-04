@@ -17,8 +17,11 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 struct SearchPath(String);
 impl CustomizeConnection<PgConnection, Error> for SearchPath {
     fn on_acquire(&self, conn: &mut PgConnection) -> Result<(), Error> {
-        conn.batch_execute(&format!("SET search_path TO {}", self.0))
-            .map_err(Error::QueryError)
+        let output = conn
+            .batch_execute(&format!("SET search_path TO {}", self.0))
+            .map_err(Error::QueryError);
+
+        output
     }
 }
 
@@ -40,10 +43,12 @@ impl Database {
                     .iter()
                     .any(|entry| entry.to_string() == version)
             );
+
             while connection.applied_migrations().unwrap()[0].to_string() != version {
                 connection.revert_last_migration(MIGRATIONS).unwrap();
             }
         }
+
         db
     }
 
@@ -80,6 +85,7 @@ impl Database {
             .unwrap()
             .run_pending_migrations(MIGRATIONS)
             .unwrap();
+
         db
     }
 }
@@ -207,6 +213,7 @@ mod postgres_tests {
             assert_eq!(snapshot(&mut conn, old, &format!("{old}_data")), *expected);
         }
         conn.run_next_migration(MIGRATIONS).unwrap();
+
         for ((old, new, ..), expected) in tables.iter().zip(&before) {
             assert_eq!(snapshot(&mut conn, new, &format!("{old}_data")), *expected);
             conn.batch_execute(&format!("DELETE FROM {new}")).unwrap();

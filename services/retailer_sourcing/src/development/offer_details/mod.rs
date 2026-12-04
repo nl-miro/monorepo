@@ -11,5 +11,7 @@ use crate::platform::state::AppState;
 
 /// The offer detail routes, to nest under `/api`.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(list_sources))
+    let output = OpenApiRouter::new().routes(routes!(list_sources));
+
+    output
 }

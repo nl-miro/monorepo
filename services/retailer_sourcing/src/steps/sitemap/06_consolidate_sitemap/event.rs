@@ -1,0 +1,24 @@
+use serde::{Deserialize, Serialize};
+use shared::retailer::RetailerCode;
+use uuid::Uuid;
+
+use crate::platform::bus::Event;
+
+/// A processed sitemap's URLs were sorted by kind of page and stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SitemapConsolidated {
+    pub consolidated_sitemap_id: Uuid,
+    pub processed_sitemap_id: Uuid,
+    pub retrieval_id: Uuid,
+    #[serde(rename = "retailer_code")]
+    pub rc: RetailerCode,
+    pub product_count: usize,
+    pub catalog_count: usize,
+    pub content_count: usize,
+    pub not_interested_count: usize,
+    pub unknown_count: usize,
+}
+
+impl Event for SitemapConsolidated {
+    const NAME: &'static str = "SitemapConsolidated";
+}

@@ -14,6 +14,24 @@ Read [README.md](README.md) for the service layout and requirements.
   Keep use-case orchestration in application code and business rules in domain
   code.
 
+## Building and returning values
+
+- Separate constructing or computing a returned value from returning it. Build
+  structs, domain enum values, collections, formatted strings and transformed
+  results in descriptively named locals, then return those locals.
+- Simple wrappers such as `Ok(value)`, `Err(error)` and `Some(value)` may remain
+  inline when their payload is already a local or a simple value. Simple getters,
+  literals, constants, unit, `None` and direct delegation may also remain inline.
+- Apply this to tail expressions, early returns and closures. Keep simple
+  iterator transformations in one chain and bind the completed result.
+- Prefer names describing the value, such as `command`, `events`, `response` or
+  `router`. Do not add explicit `return` statements merely to follow this rule.
+- Leave one empty line before returning a value when another statement precedes
+  it in the same block. This applies to explicit `return` statements and implicit
+  tail returns, including early-return branches and closures. Keep single-expression
+  bodies compact; do not add an empty line immediately after an opening brace.
+- Allow `clippy::let_and_return` at crate entry points to support this style.
+
 ## v2 code style
 
 - Place submodule declarations (`mod xyz;`) at the top of the file, after
@@ -24,10 +42,8 @@ Read [README.md](README.md) for the service layout and requirements.
   (for example, `Uuid::now_v7()` and `SourceType::GraphQl`).
 - Keep test-only imports inside the test module. For tests in the same module
   as production code, place their imports just above the first test.
-- In `src/v2`, when a returned constructed value takes more than 4 lines, define
-  it with `let` before returning it. Shorter ones may be returned directly.
-  A value that is itself the returned expression is exempt, because clippy's
-  `let_and_return` flags binding it. Don't add `#[allow(clippy::let_and_return)]`.
-- This doesn't apply when returning a property or variable straight out, since
-  nothing is constructed. It also doesn't apply to a constructor that only
-  assigns its own parameters to fields, like `Self { run_id, url }`.
+- Follow the repository's [Rust formatting and readability guidance](../../AGENTS.md#rust-formatting-and-readability).
+
+
+❓ ❔ ✅ ❌ ⚠️ 🔥 🚀 😀 📋
+

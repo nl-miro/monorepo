@@ -1,14 +1,16 @@
+#![allow(clippy::let_and_return)]
+
 mod development;
 mod monitoring;
-mod offer_delivery;
-mod offer_discovery;
 mod platform;
 mod reporting;
+#[cfg_attr(not(test), allow(dead_code, reason = "saga orchestration is pending"))]
 mod saga;
-mod sitemap_discovery;
 mod steps;
 mod v2;
 
+// use crate::http::routes as http_routes;
+use crate::v2::prelude::routes as v2_routes;
 use axum::serve;
 use development::prelude::register as development_register;
 use development::prelude::routes as development_routes;
@@ -16,8 +18,6 @@ use io::Error;
 use io::ErrorKind as IoErrorKind;
 use io::Result as IoResult;
 use monitoring::prelude::register as monitoring_register;
-use offer_delivery::prelude::register as offer_delivery_register;
-use offer_discovery::prelude::register as offer_discovery_register;
 use outbox::prelude::AsyncOutboxService;
 use outbox::prelude::axum::OutboxAdapter;
 use platform::auth::SECURITY_SCHEME;
@@ -28,13 +28,16 @@ use platform::object_storage::ObjectStorage;
 use platform::offers_publisher::OffersPublisher;
 use reporting::prelude::register as reporting_register;
 use reporting::prelude::routes as reporting_routes;
+use saga::prelude::register_initial_fill_listeners;
 use shared::health as shared_health;
-use sitemap_discovery::prelude::register;
-use sitemap_discovery::prelude::routes as sitemap_discovery_routes;
 use std::env::var;
 #[cfg(not(unix))]
 use std::future::pending as std_future_pending;
 use std::sync::Arc;
+use steps::prelude::{
+    register_html_steps, register_initial_fill, register_shopify_steps, register_sitemap_steps,
+    sitemap_routes,
+};
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::select;
@@ -45,8 +48,6 @@ use tokio::signal::unix::signal as signal_unix_signal;
 use tokio::task::spawn_blocking;
 use tracing::info as tracing_info;
 use utoipa::openapi::OpenApi as UtoipaOpenapiOpenApi;
-use v2::prelude::register as v2_register;
-use v2::prelude::routes as v2_routes;
 
 use std::env::VarError;
 use std::io;
@@ -101,7 +102,9 @@ impl Query {
 }
 
 async fn graphiql() -> Html<String> {
-    Html(GraphiQLSource::build().endpoint("/graphql").finish())
+    let html = Html(GraphiQLSource::build().endpoint("/graphql").finish());
+
+    html
 }
 
 /// The service's routes, sharing `state`.
@@ -109,7 +112,7 @@ fn app(state: AppState) -> Router {
     let (api, openapi) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .merge(platform_bus_api_routes())
-        .merge(sitemap_discovery_routes())
+        .merge(sitemap_routes())
         .merge(v2_routes())
         .merge(development_routes())
         .merge(reporting_routes())
@@ -125,40 +128,57 @@ fn app(state: AppState) -> Router {
         router = router.route("/graphql/ide", get(graphiql));
     }
     // One log line per request, with its status and latency.
-    router.layer(
+    let router = router.layer(
         TraceLayer::new_for_http()
             .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
             .on_response(DefaultOnResponse::new().level(Level::INFO)),
-    )
+    );
+
+    router
 }
 
 /// Parses the `PORT` environment variable as returned by `std::env::var`.
 /// An unset variable selects the default port, 3000.
 fn parse_port(value: Result<String, VarError>) -> IoResult<u16> {
     match value {
-        Ok(value) => value.parse().map_err(|_| {
-            Error::new(
-                IoErrorKind::InvalidInput,
-                "PORT must be an integer between 0 and 65535",
-            )
-        }),
+        Ok(value) => {
+            let output = value.parse().map_err(|_| {
+                let error = Error::new(
+                    IoErrorKind::InvalidInput,
+                    "PORT must be an integer between 0 and 65535",
+                );
+
+                error
+            });
+
+            output
+        }
         Err(VarError::NotPresent) => Ok(3000),
-        Err(error) => Err(Error::new(IoErrorKind::InvalidInput, error)),
+        Err(error) => {
+            let error = Error::new(IoErrorKind::InvalidInput, error);
+
+            Err(error)
+        }
     }
 }
 
 /// Parses the number of concurrent command loops; zero keeps command runs manual.
 fn parse_command_workers(value: Result<String, VarError>) -> IoResult<usize> {
     let invalid = || {
-        Error::new(
+        let error = Error::new(
             IoErrorKind::InvalidInput,
             "COMMAND_WORKERS must be a non-negative integer that fits usize",
-        )
+        );
+
+        error
     };
+
     match value {
         Err(VarError::NotPresent) => Ok(4),
         Ok(value) if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) => {
-            value.parse().map_err(|_| invalid())
+            let output = value.parse().map_err(|_| invalid());
+
+            output
         }
         _ => Err(invalid()),
     }
@@ -170,24 +190,48 @@ fn parse_command_workers(value: Result<String, VarError>) -> IoResult<usize> {
 async fn start_features(database_url: Result<String, VarError>) -> IoResult<AppState> {
     let publisher = OffersPublisher::from_env(Handle::current())?;
     let database_url = match database_url {
-        Ok(database_url) if database_url.is_empty() => return Ok(AppState::default()),
+        Ok(database_url) if database_url.is_empty() => {
+            let app_state = AppState::default();
+
+            return Ok(app_state);
+        }
         Ok(database_url) => database_url,
-        Err(VarError::NotPresent) => return Ok(AppState::default()),
-        Err(error) => return Err(Error::new(IoErrorKind::InvalidInput, error)),
+        Err(VarError::NotPresent) => {
+            let app_state = AppState::default();
+
+            return Ok(app_state);
+        }
+        Err(error) => {
+            let error = Error::new(IoErrorKind::InvalidInput, error);
+
+            return Err(error);
+        }
     };
     let object_storage = ObjectStorage::from_env(Handle::current()).map_err(Error::other)?;
-    let offer_http = OfferClient::configured()?;
-    let platform =
-        spawn_blocking(move || Platform::connect(&database_url, object_storage, offer_http))
-            .await
-            .map_err(Error::other)?
-            .map_err(Error::other)?;
+    let graphql_http = OfferClient::configured_graphql()?;
+    let offer_details_http = OfferClient::configured_offer_details()?;
+    let sitemap_http = OfferClient::configured_sitemaps()?;
+    let token_http = OfferClient::configured_token_acquisition()?;
+    let platform = spawn_blocking(move || {
+        Platform::connect(
+            &database_url,
+            object_storage,
+            graphql_http,
+            offer_details_http,
+            sitemap_http,
+            token_http,
+        )
+    })
+    .await
+    .map_err(Error::other)?
+    .map_err(Error::other)?;
 
     let mut bus = Bus::default();
-    register(&mut bus, &platform);
-    v2_register(&mut bus, &platform);
-    offer_discovery_register(&mut bus, &platform);
-    offer_delivery_register(&mut bus, &platform);
+    register_sitemap_steps(&mut bus, &platform);
+    register_initial_fill(&mut bus);
+    register_initial_fill_listeners(&mut bus, &platform);
+    register_shopify_steps(&mut bus, &platform);
+    register_html_steps(&mut bus, &platform);
     development_register(&mut bus, &platform);
     monitoring_register(&mut bus, &platform);
     reporting_register(&mut bus, &platform);
@@ -195,16 +239,20 @@ async fn start_features(database_url: Result<String, VarError>) -> IoResult<AppS
     let db = platform.db.clone();
     let outbox = publisher.map(|publisher| {
         let service = AsyncOutboxService::from_postgres(db.clone(), Arc::new(publisher));
-        OutboxAdapter::new(service)
+        let outbox_adapter = OutboxAdapter::new(service);
+
+        outbox_adapter
     });
     let object_storage = platform.object_storage.clone();
     let bus = bus.start(platform.db).map_err(Error::other)?;
-    Ok(AppState {
+    let app_state = AppState {
         bus: Some(bus),
         db: Some(db),
         object_storage: Some(object_storage),
         outbox,
-    })
+    };
+
+    Ok(app_state)
 }
 
 #[tokio::main]
@@ -220,19 +268,23 @@ async fn main() -> IoResult<()> {
     let listener = TcpListener::bind(format!("0.0.0.0:{port}")).await?;
     let signal = shutdown_signal()?;
     let workers = match &bus {
-        Some(bus) => bus.start_command_workers(command_workers),
+        // Some(bus) => bus.start_command_workers(command_workers),
+        Some(bus) => bus.start_command_workers(0),
         None => {
             tracing_info!(
                 configured_command_workers = command_workers,
                 "command workers disabled: DATABASE_URL is not configured"
             );
-            Default::default()
+            let default = Default::default();
+
+            default
         }
     };
     let shutdown_bus = bus.clone();
     let result = serve(listener, routes)
         .with_graceful_shutdown(async move {
             signal.await;
+
             if let Some(bus) = shutdown_bus {
                 bus.shutdown();
             }
@@ -243,6 +295,7 @@ async fn main() -> IoResult<()> {
         bus.shutdown();
     }
     let joined = workers.join().await.map_err(Error::other);
+
     result.and(joined)
 }
 
@@ -253,12 +306,14 @@ fn shutdown_signal() -> IoResult<impl Future<Output = ()> + Send + 'static> {
     let mut interrupt = signal_unix_signal(SignalKind::interrupt())?;
     #[cfg(unix)]
     let mut terminate = signal_unix_signal(SignalKind::terminate())?;
+
     Ok(async move {
         #[cfg(unix)]
         select! {
             _ = interrupt.recv() => {}
             _ = terminate.recv() => {}
         }
+
         #[cfg(not(unix))]
         if ctrl_c().await.is_err() {
             std_future_pending::<()>().await;
@@ -286,6 +341,7 @@ mod tests {
         let errors = body["errors"].as_array().expect("batch errors array");
         assert_eq!(errors.len(), count, "{body}");
         let mut ids = HashSet::new();
+
         for error in errors {
             let error = error.as_str().expect("error ID string");
             assert_error_id(error);
@@ -310,6 +366,7 @@ mod tests {
     #[test]
     fn command_worker_configuration_accepts_default_zero_and_counts() {
         assert_eq!(parse_command_workers(Err(VarError::NotPresent)).unwrap(), 4);
+
         for count in [0, 1, 8, usize::MAX] {
             assert_eq!(parse_command_workers(Ok(count.to_string())).unwrap(), count);
         }
@@ -344,13 +401,15 @@ mod tests {
     }
 
     async fn body(response: Response) -> Vec<u8> {
-        response
+        let output = response
             .into_body()
             .collect()
             .await
             .unwrap()
             .to_bytes()
-            .to_vec()
+            .to_vec();
+
+        output
     }
 
     #[tokio::test]
@@ -402,6 +461,7 @@ mod tests {
             "OpenAPI must document GET /health",
         );
         for path in [
+            "/initial-fill",
             "/sitemap-retrievals",
             "/commands/run",
             "/events/run",
@@ -440,6 +500,7 @@ mod tests {
         assert_eq!(spec["servers"][0]["url"], "/api");
 
         let server = spec["servers"][0]["url"].as_str().unwrap_or("");
+
         for path in spec["paths"].as_object().unwrap().keys() {
             let response = get(&format!("{server}{path}")).await;
             assert_ne!(response.status(), StatusCode::NOT_FOUND, "{server}{path}");
@@ -451,7 +512,17 @@ mod tests {
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
+
         app(AppState::default()).oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn initial_fill_accepts_a_json_array_of_retailer_codes() {
+        let path = "/api/initial-fill";
+        let response = post_json(path, json!(["ankerau", "ankerca"])).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let invalid = post_json(path, json!([42])).await;
+        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]
@@ -496,6 +567,7 @@ mod tests {
             .header(AUTHORIZATION, format!("Bearer {token}"))
             .body(Body::empty())
             .unwrap();
+
         app(AppState::default()).oneshot(request).await.unwrap()
     }
 

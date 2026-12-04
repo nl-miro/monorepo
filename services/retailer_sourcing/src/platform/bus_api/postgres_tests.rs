@@ -41,39 +41,54 @@ impl Command for Finish {
     const NAME: &'static str = "UpgradeFinish";
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("fixture failure")]
+struct FixtureFailure;
+
 struct PingHandler;
 impl Handle for PingHandler {
     type Command = Ping;
     type Event = Pong;
-    type Error = &'static str;
+    type Error = FixtureFailure;
 
     fn handle(&self, command: Ping) -> Result<Vec<Pong>, Self::Error> {
         if command.value == 0 {
-            return Err("fixture failure");
+            return Err(FixtureFailure);
         }
-        Ok(vec![Pong {
+        let items = vec![Pong {
             value: command.value,
-        }])
+        }];
+
+        Ok(items)
     }
 }
 
-struct FinishHandler(Arc<Mutex<Vec<i32>>>);
+struct FinishHandler {
+    finished: Arc<Mutex<Vec<i32>>>,
+}
 impl Handle for FinishHandler {
     type Command = Finish;
     type Event = Pong;
-    type Error = &'static str;
+    type Error = std::convert::Infallible;
 
     fn handle(&self, command: Finish) -> Result<Vec<Pong>, Self::Error> {
-        self.0.lock().unwrap().push(command.value);
-        Ok(Vec::new())
+        self.finished.lock().unwrap().push(command.value);
+        let vec = Vec::new();
+
+        Ok(vec)
     }
 }
 
 fn app(db: &Database, finished: Arc<Mutex<Vec<i32>>>) -> Router {
     let mut bus = Bus::default();
     bus.handle(PingHandler);
-    bus.handle(FinishHandler(finished));
-    bus.on::<Pong, Finish>(|event| Some(Finish { value: event.value }));
+    bus.handle(FinishHandler { finished });
+    bus.on::<Pong, Finish>(|event| {
+        let finish = Finish { value: event.value };
+
+        Some(finish)
+    });
+
     imported_app(AppState {
         bus: Some(bus.start(db.pool.clone()).unwrap()),
         db: Some(db.pool.clone()),
@@ -83,7 +98,7 @@ fn app(db: &Database, finished: Arc<Mutex<Vec<i32>>>) -> Router {
 }
 
 fn rows(db: &Database, table: &str) -> Vec<Value> {
-    json_query(
+    let output = json_query(
         &mut db.pool.get().unwrap(),
         &format!(
             "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY id), '[]') AS value FROM {table} t"
@@ -91,7 +106,9 @@ fn rows(db: &Database, table: &str) -> Vec<Value> {
     )
     .as_array()
     .unwrap()
-    .clone()
+    .clone();
+
+    output
 }
 
 // Construct the original persisted wire shape directly, rather than serializing
@@ -109,6 +126,7 @@ fn seed_command(db: &Database, payload: &str, meta: Option<Value>) -> Uuid {
     .bind::<Text, _>(payload)
     .bind::<Nullable<Jsonb>, _>(meta)
     .execute(&mut db.pool.get().unwrap()).unwrap();
+
     id
 }
 
@@ -124,6 +142,7 @@ fn seed_event(db: &Database, payload: &str, meta: Option<Value>) -> Uuid {
     .bind::<Text, _>(payload)
     .bind::<Nullable<Jsonb>, _>(meta)
     .execute(&mut db.pool.get().unwrap()).unwrap();
+
     id
 }
 
@@ -187,7 +206,11 @@ async fn old_command_rows_advance_only_through_separate_queue_runs() {
     assert_eq!(commands.len(), 2);
     let next = commands
         .iter()
-        .find(|row| row["command_type"] == "UpgradeFinish")
+        .find(|row| {
+            let output = row["command_type"] == "UpgradeFinish";
+
+            output
+        })
         .unwrap();
     assert_eq!(next["status"], 0);
     assert_eq!(next["meta"]["correlation_id"], correlation_id.to_string());
@@ -235,18 +258,30 @@ async fn legacy_null_metadata_and_event_metadata_remain_compatible() {
     let commands = rows(&db, "command_entries");
     let children: Vec<_> = commands
         .iter()
-        .filter(|row| row["command_type"] == "UpgradeFinish")
+        .filter(|row| {
+            let output = row["command_type"] == "UpgradeFinish";
+
+            output
+        })
         .collect();
     assert_eq!(children.len(), 2);
     let null_child = children
         .iter()
-        .find(|row| row["payload"] == r#"{"value":9}"#)
+        .find(|row| {
+            let output = row["payload"] == r#"{"value":9}"#;
+
+            output
+        })
         .unwrap();
     assert!(null_child["meta"]["causation_id"].is_null());
     assert!(null_child["meta"]["correlation_id"].is_null());
     let linked_child = children
         .iter()
-        .find(|row| row["payload"] == r#"{"value":10}"#)
+        .find(|row| {
+            let output = row["payload"] == r#"{"value":10}"#;
+
+            output
+        })
         .unwrap();
     assert_eq!(linked_child["meta"]["causation_id"], event_id.to_string());
     assert_eq!(
@@ -257,7 +292,11 @@ async fn legacy_null_metadata_and_event_metadata_remain_compatible() {
     assert_eq!(run(&app, "/api/commands/run", 1).await["processed"], 1);
     let after = rows(&db, "command_entries")
         .into_iter()
-        .find(|row| row["id"] == command["id"])
+        .find(|row| {
+            let output = row["id"] == command["id"];
+
+            output
+        })
         .unwrap();
     assert_completed(&command, &after);
 }
@@ -276,6 +315,7 @@ async fn partial_batches_complete_successes_and_reschedule_failures() {
         assert!(report["processed"].is_null());
         assert_eq!(report["errors"].as_array().unwrap().len(), 1);
     }
+
     for (table, failed_id) in [
         ("command_entries", failing_command),
         ("event_entries", failing_event),
@@ -284,7 +324,11 @@ async fn partial_batches_complete_successes_and_reschedule_failures() {
         assert!(rows.iter().any(|row| row["status"] == 5));
         let failed = rows
             .iter()
-            .find(|row| row["id"] == failed_id.to_string())
+            .find(|row| {
+                let output = row["id"] == failed_id.to_string();
+
+                output
+            })
             .unwrap();
         assert_eq!(failed["status"], 4);
         assert_eq!(failed["attempts"], 3);
@@ -310,7 +354,9 @@ async fn http_diagnostics_survive_command_persistence_and_retry_history() {
 
     use crate::platform::http::{FetchError, OfferClient};
 
-    struct FailingFetch(Arc<Mutex<Option<String>>>);
+    struct FailingFetch {
+        diagnostic: Arc<Mutex<Option<String>>>,
+    }
     impl Handle for FailingFetch {
         type Command = Ping;
         type Event = Pong;
@@ -325,7 +371,8 @@ async fn http_diagnostics_survive_command_persistence_and_retry_history() {
                     "invalid\nsecret-token",
                 )
                 .unwrap_err();
-            *self.0.lock().unwrap() = Some(error.message.clone());
+            *self.diagnostic.lock().unwrap() = Some(error.message.clone());
+
             Err(error)
         }
     }
@@ -334,7 +381,9 @@ async fn http_diagnostics_survive_command_persistence_and_retry_history() {
     let id = seed_command(&db, r#"{"value":0}"#, None);
     let diagnostic = Arc::new(Mutex::new(None));
     let mut bus = Bus::default();
-    bus.handle(FailingFetch(diagnostic.clone()));
+    bus.handle(FailingFetch {
+        diagnostic: diagnostic.clone(),
+    });
     let app = imported_app2(AppState {
         bus: Some(bus.start(db.pool.clone()).unwrap()),
         db: Some(db.pool.clone()),

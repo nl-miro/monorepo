@@ -20,14 +20,24 @@ impl<T: DeserializeOwned> FromSql<Jsonb, Pg> for Json<T> {
     fn from_sql(value: PgValue<'_>) -> Result<Self> {
         let (version, body) = value.as_bytes().split_first().ok_or("Empty JSONB value")?;
         if *version != 1 {
-            return Err("Unsupported JSONB encoding version".into());
+            {
+                let output = "Unsupported JSONB encoding version".into();
+
+                return Err(output);
+            };
         }
         // Serde also permits structs encoded as positional arrays; metadata
         // must use named fields in an object instead.
         if body.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-            return Err("Expected a JSONB metadata object".into());
+            {
+                let output = "Expected a JSONB metadata object".into();
+
+                return Err(output);
+            };
         }
-        Ok(Self(from_slice(body)?))
+        let metadata = Self(from_slice(body)?);
+
+        Ok(metadata)
     }
 }
 
@@ -35,10 +45,15 @@ impl<T: Serialize + StdFmtDebug> ToSql<Jsonb, Pg> for Json<T> {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Pg>) -> SerializeResult {
         let body = to_vec(&self.0)?;
         if body.first() != Some(&b'{') {
-            return Err("Expected a JSONB metadata object".into());
+            {
+                let output = "Expected a JSONB metadata object".into();
+
+                return Err(output);
+            };
         }
         out.write_all(&[1])?;
         out.write_all(&body)?;
+
         Ok(IsNull::No)
     }
 }
@@ -72,6 +87,7 @@ mod tests {
         ] {
             assert!(from_str::<Storage>(input).is_err(), "{input}");
         }
+
         for content_size in [0, 7, u64::MAX] {
             let storage = Storage { content_size };
             let json = to_string(&storage).unwrap();

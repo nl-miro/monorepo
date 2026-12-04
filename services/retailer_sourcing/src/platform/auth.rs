@@ -23,7 +23,11 @@ pub async fn require_bearer_token(request: Request, next: Next) -> Response {
     let token = request
         .headers()
         .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            let output = value.to_str().ok();
+
+            output
+        })
         .and_then(|value| value.strip_prefix("Bearer "));
 
     match token {
@@ -42,7 +46,14 @@ pub async fn require_bearer_token(request: Request, next: Next) -> Response {
 /// Compares in time that depends only on the lengths, so response timing
 /// doesn't reveal how much of a guessed token is right.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
+    let output = a.len() == b.len()
+        && a.iter().zip(b).fold(0, |diff, (x, y)| {
+            let output = diff | (x ^ y);
+
+            output
+        }) == 0;
+
+    output
 }
 
 #[cfg(test)]

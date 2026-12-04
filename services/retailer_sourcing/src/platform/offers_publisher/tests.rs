@@ -32,11 +32,13 @@ pub(crate) async fn serve(app: Router) -> TestServer {
     let task = spawn(async move {
         axum_serve(listener, app).await.unwrap();
     });
-    TestServer { url, task }
+    let test_server = TestServer { url, task };
+
+    test_server
 }
 
 pub(crate) fn envelope() -> OutboundMessageEnvelope {
-    OutboundMessageEnvelope {
+    let outbound_message_envelope = OutboundMessageEnvelope {
         payload: serde_json_to_vec(&json!({
             "retailer_code":"AnkerAu", "title":"USB charger",
             "price":{"amount":9007199254740993_i64,"currency":"AUD"},
@@ -54,7 +56,9 @@ pub(crate) fn envelope() -> OutboundMessageEnvelope {
             source: Some("retailer_sourcing".into()),
             content_type: Some("application/json".into()),
         },
-    }
+    };
+
+    outbound_message_envelope
 }
 
 async fn publish(
@@ -69,7 +73,11 @@ async fn publish(
 #[test]
 fn configuration_reads_offers_url_without_leaking_input() {
     let runtime = Runtime::new().unwrap();
-    let handle = || runtime.handle().clone();
+    let handle = || {
+        let output = runtime.handle().clone();
+
+        output
+    };
     assert!(
         OffersPublisher::from_value(Err(VarError::NotPresent), handle())
             .unwrap()
@@ -89,6 +97,7 @@ fn configuration_reads_offers_url_without_leaking_input() {
             "OFFERS_URL must be an HTTP(S) origin without credentials, path, query or fragment"
         );
     }
+
     #[cfg(unix)]
     {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
@@ -126,12 +135,15 @@ async fn preserves_the_command_and_delivery_identity_across_retries() {
         "/api/inbox",
         post(move |Json(body): Json<Value>| {
             let captured = captured.clone();
+
             async move {
                 captured.lock().unwrap().push(body.clone());
-                (
+                let output = (
                     StatusCode::ACCEPTED,
                     Json(json!({"message_id":body["message_id"]})),
-                )
+                );
+
+                output
             }
         }),
     );
@@ -158,7 +170,11 @@ async fn preserves_the_command_and_delivery_identity_across_retries() {
 async fn reports_transport_failures_with_offers_messages() {
     let app = Router::new().route(
         "/api/inbox",
-        post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "private response body") }),
+        post(|| async {
+            let output = (StatusCode::INTERNAL_SERVER_ERROR, "private response body");
+
+            output
+        }),
     );
     let server = serve(app).await;
     let publisher = OffersPublisher::new(&server.url, Handle::current()).unwrap();

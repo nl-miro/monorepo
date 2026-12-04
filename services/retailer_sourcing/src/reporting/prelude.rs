@@ -26,9 +26,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub(super) struct ReportingClock(pub fn() -> DateTime<Utc>);
 
 pub(super) fn routes_with_clock(clock: fn() -> DateTime<Utc>) -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    let output = OpenApiRouter::new()
         .routes(utoipa_axum_routes!(database_tables))
         .routes(utoipa_axum_routes!(entry_statuses))
         .layer(Extension(ReportingClock(clock)))
-        .route_layer(from_fn(require_bearer_token))
+        .route_layer(from_fn(require_bearer_token));
+
+    output
 }

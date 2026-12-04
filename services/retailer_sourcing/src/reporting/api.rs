@@ -61,18 +61,22 @@ async fn report<T: Serialize + Send + 'static>(
         let mut connection = pool
             .get_timeout(Duration::from_secs(3))
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        load(&mut connection).map_err(|_| {
+        let output = load(&mut connection).map_err(|_| {
             use diesel::sql_query;
 
             use diesel::RunQueryDsl;
+
             if sql_query("SELECT 1").execute(&mut connection).is_err() {
                 StatusCode::SERVICE_UNAVAILABLE
             } else {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
-        })
+        });
+
+        output
     })
     .await;
+
     match result {
         Ok(Ok(report)) => ([("cache-control", "no-store")], Json(report)).into_response(),
         Ok(Err(status)) => error(status),
@@ -85,6 +89,7 @@ fn error(status: StatusCode) -> Response {
     } else {
         "Unable to generate the database report."
     };
+
     (status, Json(ErrorBody { error })).into_response()
 }
 
@@ -98,6 +103,7 @@ mod tests {
     #[tokio::test]
     async fn reporting_requires_auth_and_reports_missing_database() {
         let app = imported_app(Default::default());
+
         for path in [
             "/api/reporting/database-tables",
             "/api/reporting/entry-statuses",

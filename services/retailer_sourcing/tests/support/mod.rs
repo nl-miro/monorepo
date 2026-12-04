@@ -48,16 +48,24 @@ impl Server {
         runtime.spawn(async move {
             serve(listener, router).await.unwrap();
         });
-        Self { runtime, url, data }
+        let server = Self { runtime, url, data };
+
+        server
     }
     pub fn client(&self) -> ObjectStorage {
-        ObjectStorage::new(&self.url, TOKEN, self.runtime.handle().clone()).unwrap()
+        let output = ObjectStorage::new(&self.url, TOKEN, self.runtime.handle().clone()).unwrap();
+
+        output
     }
 }
 fn authorized(headers: &HeaderMap) -> bool {
-    headers
-        .get("authorization")
-        .is_some_and(|v| v == format!("Bearer {TOKEN}").as_str())
+    let output = headers.get("authorization").is_some_and(|v| {
+        let output = v == format!("Bearer {TOKEN}").as_str();
+
+        output
+    });
+
+    output
 }
 async fn create(
     State(data): State<Arc<Mutex<Data>>>,
@@ -73,18 +81,23 @@ async fn create(
     if data.fail_create_at == Some(data.uploads.len()) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    if let Some(existing) = data
-        .records
-        .values()
-        .find(|r| r["bucket"] == bucket && r["idempotency_key"] == input["idempotency_key"])
-    {
+    if let Some(existing) = data.records.values().find(|r| {
+        let output = r["bucket"] == bucket && r["idempotency_key"] == input["idempotency_key"];
+
+        output
+    }) {
         if existing["payload"] != input["payload"] || existing["metadata"] != input["metadata"] {
             return StatusCode::CONFLICT.into_response();
         }
-        return Json(json!({"id": existing["id"]})).into_response();
+        {
+            let output = Json(json!({"id": existing["id"]})).into_response();
+
+            return output;
+        };
     }
     let id = Uuid::now_v7();
     data.records.insert(id, json!({"id":id,"bucket":bucket,"idempotency_key":input["idempotency_key"],"payload":input["payload"],"metadata":input["metadata"],"created_at":"2026-10-15T00:00:00Z"}));
+
     (StatusCode::CREATED, Json(json!({"id":id}))).into_response()
 }
 async fn retrieve(
@@ -100,7 +113,11 @@ async fn retrieve(
         .unwrap()
         .read_barrier
         .as_ref()
-        .filter(|(expected, _)| expected == &bucket)
+        .filter(|(expected, _)| {
+            let output = expected == &bucket;
+
+            output
+        })
         .map(|(_, barrier)| barrier.clone());
     if let Some(barrier) = barrier {
         barrier.wait().await;
@@ -115,8 +132,17 @@ async fn retrieve(
         )
             .into_response();
     }
-    match data.records.get(&id).filter(|r| r["bucket"] == bucket) {
-        Some(record) => Json(record.clone()).into_response(),
+
+    match data.records.get(&id).filter(|r| {
+        let output = r["bucket"] == bucket;
+
+        output
+    }) {
+        Some(record) => {
+            let output = Json(record.clone()).into_response();
+
+            output
+        }
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

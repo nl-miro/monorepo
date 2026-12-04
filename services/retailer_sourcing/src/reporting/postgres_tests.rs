@@ -3,9 +3,11 @@ use chrono::Utc;
 use store::load_entry_statuses_at;
 
 fn reporting_now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-12-31T23:59:59Z")
+    let output = DateTime::parse_from_rfc3339("2026-12-31T23:59:59Z")
         .unwrap()
-        .with_timezone(&Utc)
+        .with_timezone(&Utc);
+
+    output
 }
 
 use super::store;
@@ -73,7 +75,11 @@ fn postgres_report_covers_active_schema_statistics_and_storage() {
     let table = report
         .tables
         .iter()
-        .find(|t| t.table_name == "report_sample")
+        .find(|t| {
+            let output = t.table_name == "report_sample";
+
+            output
+        })
         .unwrap();
     assert_eq!(table.row_count, 3);
     assert!(table.table_bytes > 96000);
@@ -96,6 +102,7 @@ fn postgres_report_covers_active_schema_statistics_and_storage() {
         let report = load(connection)?;
         assert_eq!(report.schema_name, empty);
         assert!(report.tables.is_empty());
+
         Ok(())
     });
 }
@@ -140,6 +147,7 @@ fn postgres_reporting_route_returns_typed_contract() {
     let report: Value = from_slice(&bytes).unwrap();
     assert_eq!(report["row_count_kind"], "estimated");
     assert!(ChronoDateTime::parse_from_rfc3339(report["generated_at"].as_str().unwrap()).is_ok());
+
     for table in report["tables"].as_array().unwrap() {
         assert_eq!(table.as_object().unwrap().len(), 5);
         assert_eq!(
@@ -172,7 +180,11 @@ fn postgres_entry_statuses_group_counts_and_report_changes() {
     let groups: Vec<_> = report
         .command_entries
         .iter()
-        .map(|r| (r.status, r.status_text, r.count))
+        .map(|r| {
+            let output = (r.status, r.status_text, r.count);
+
+            output
+        })
         .collect();
     assert_eq!(
         groups,

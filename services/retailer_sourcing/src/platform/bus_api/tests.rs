@@ -54,6 +54,7 @@ fn configured(
     let mut bus = Bus::default().start(pool).unwrap();
     bus.commands = CommandingAdapter::new(commands);
     bus.events = EventingAdapter::new(events);
+
     imported_app(AppState {
         bus: Some(bus),
         ..AppState::default()
@@ -77,26 +78,32 @@ pub(super) async fn send(
         .unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, String::from_utf8(bytes.to_vec()).unwrap())
+    let output = (status, String::from_utf8(bytes.to_vec()).unwrap());
+
+    output
 }
 
 pub(super) async fn run(app: &Router, path: &str, limit: usize) -> Value {
     let body = json!({"limit":limit}).to_string();
     let (status, text) = send(app, path, Some("application/json"), body).await;
     assert_eq!(status, StatusCode::OK, "{path}: {text}");
-    from_str(&text).unwrap()
+    let output = from_str(&text).unwrap();
+
+    output
 }
 
 #[tokio::test]
 async fn adapters_validate_before_checking_configuration() {
     let available = configured(empty_consumer(), events_empty_consumer());
     let unavailable = imported_app(AppState::default());
+
     for path in PATHS {
         for app in [&available, &unavailable] {
             for body in invalid_run_requests() {
                 let (status, _) = send(app, path, Some("application/json"), body.to_string()).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
             }
+
             for (body, expected) in run_request_error_messages() {
                 let (status, text) =
                     send(app, path, Some("application/json"), body.to_string()).await;
@@ -104,6 +111,7 @@ async fn adapters_validate_before_checking_configuration() {
                 assert_eq!(text, expected);
             }
         }
+
         for body in valid_run_requests() {
             let (status, text) =
                 send(&available, path, Some("application/json"), body.to_string()).await;
@@ -134,6 +142,7 @@ async fn adapters_validate_before_checking_configuration() {
 async fn adapters_preserve_body_rejections() {
     let app = imported_app(AppState::default());
     let limited = app.clone().layer(DefaultBodyLimit::max(8));
+
     for path in PATHS {
         assert_eq!(
             send(&app, path, Some("application/json"), "{").await.0,
@@ -157,6 +166,7 @@ async fn adapters_preserve_body_rejections() {
 #[tokio::test]
 async fn each_adapter_processes_only_its_requested_batch() {
     let app = configured(queued_consumer(3), events_queued_consumer(3));
+
     for path in PATHS {
         for processed in [2, 1, 0] {
             assert_eq!(
@@ -186,6 +196,7 @@ async fn consumer_errors_remain_batch_results() {
 #[tokio::test]
 async fn adapter_task_failures_are_sanitized() {
     let app = configured(panicking_consumer(), events_panicking_consumer());
+
     for path in PATHS {
         let (status, text) = send(&app, path, Some("application/json"), r#"{"limit":1}"#).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);

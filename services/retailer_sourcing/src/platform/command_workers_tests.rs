@@ -92,13 +92,15 @@ mod postgres_tests {
     impl Handle for Handler {
         type Command = Work;
         type Event = Worked;
-        type Error = &'static str;
+        type Error = std::convert::Infallible;
         fn handle(&self, command: Work) -> Result<Vec<Worked>, Self::Error> {
             self.started.send(command.value).unwrap();
             self.gate.wait();
-            Ok(vec![Worked {
+            let items = vec![Worked {
                 value: command.value,
-            }])
+            }];
+
+            Ok(items)
         }
     }
 
@@ -112,18 +114,22 @@ mod postgres_tests {
         });
         // An automatically consumed event would add another command.
         bus.on::<Worked, Work>(|event| {
-            Some(Work {
+            let work = Work {
                 value: event.value + 1000,
-            })
+            };
+
+            Some(work)
         });
-        (
+        let output = (
             bus.start(db.pool.clone()).unwrap(),
             ReleaseOnDrop(gate),
             receiver,
-        )
+        );
+
+        output
     }
     fn rows(db: &Database, table: &str) -> Vec<Value> {
-        json_query(
+        let output = json_query(
             &mut db.pool.get().unwrap(),
             &format!(
                 "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY id), '[]') AS value FROM {table} t"
@@ -131,20 +137,28 @@ mod postgres_tests {
         )
         .as_array()
         .unwrap()
-        .clone()
+        .clone();
+
+        output
     }
     async fn received(receiver: &mut UnboundedReceiver<usize>) -> usize {
-        tokio_time_timeout(Duration::from_secs(10), receiver.recv())
+        let output = tokio_time_timeout(Duration::from_secs(10), receiver.recv())
             .await
             .unwrap()
-            .unwrap()
+            .unwrap();
+
+        output
     }
     async fn completed(db: &Database, count: usize) {
         tokio_time_timeout(Duration::from_secs(10), async {
             loop {
                 if rows(db, "command_entries")
                     .iter()
-                    .filter(|row| row["status"] == 5)
+                    .filter(|row| {
+                        let output = row["status"] == 5;
+
+                        output
+                    })
                     .count()
                     == count
                 {

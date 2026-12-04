@@ -72,7 +72,11 @@ pub fn record(
     let mut payloads = Vec::with_capacity(messages.len());
     for (index, message) in messages.iter().enumerate() {
         if index > 0 && messages[index - 1].id == message.id {
-            return Err(RecordError::Duplicate(message.id));
+            {
+                let record_error = RecordError::Duplicate(message.id);
+
+                return Err(record_error);
+            };
         }
         payloads.push(parse_object(message.id, &message.payload)?);
     }
@@ -108,21 +112,35 @@ pub fn record(
         .load(conn)?;
         for ((message, payload), row) in messages.iter().zip(&payloads).zip(existing.iter()) {
             if row.id != message.id {
-                return Err(RecordError::Missing(message.id));
+                {
+                    let record_error = RecordError::Missing(message.id);
+
+                    return Err(record_error);
+                };
             }
+
             if !same_content(message, payload, row) {
-                return Err(RecordError::Conflict(message.id));
+                {
+                    let record_error = RecordError::Conflict(message.id);
+
+                    return Err(record_error);
+                };
             }
         }
+
         match ids.get(existing.len()) {
-            Some(&id) => Err(RecordError::Missing(id)),
+            Some(&id) => {
+                let record_error = RecordError::Missing(id);
+
+                Err(record_error)
+            }
             None => Ok(()),
         }
     })
 }
 
 fn metadata(message: &OutgoingMessage, context: &EventContext) -> OutboxEntryMetadata {
-    OutboxEntryMetadata {
+    let outbox_entry_metadata = OutboxEntryMetadata {
         sequence: None,
         event_id: context.event_id,
         message_id: message.id,
@@ -132,13 +150,19 @@ fn metadata(message: &OutgoingMessage, context: &EventContext) -> OutboxEntryMet
         routing_key: message.routing_key.to_string(),
         source: context.source.clone(),
         content_type: Some(CONTENT_TYPE.to_string()),
-    }
+    };
+
+    outbox_entry_metadata
 }
 
 fn parse_object(id: Uuid, payload: &str) -> Result<Value, RecordError> {
     match from_str(payload) {
         Ok(value @ Value::Object(_)) => Ok(value),
-        _ => Err(RecordError::InvalidPayload(id)),
+        _ => {
+            let record_error = RecordError::InvalidPayload(id);
+
+            Err(record_error)
+        }
     }
 }
 
@@ -148,11 +172,13 @@ fn same_content(message: &OutgoingMessage, payload: &Value, row: &ExistingRow) -
     let Ok(meta) = from_value::<OutboxEntryMetadata>(row.meta.clone()) else {
         return false;
     };
-    from_str::<Value>(&row.payload).ok().as_ref() == Some(payload)
+    let output = from_str::<Value>(&row.payload).ok().as_ref() == Some(payload)
         && meta.message_id == message.id
         && meta.routing_key == message.routing_key
         && meta.event_type == message.event_type
-        && meta.content_type.as_deref() == Some(CONTENT_TYPE)
+        && meta.content_type.as_deref() == Some(CONTENT_TYPE);
+
+    output
 }
 
 #[cfg(test)]
@@ -162,12 +188,14 @@ mod tests {
     use super::*;
 
     fn message(payload: &str) -> OutgoingMessage {
-        OutgoingMessage {
+        let outgoing_message = OutgoingMessage {
             id: Uuid::now_v7(),
             payload: payload.to_string(),
             routing_key: "offers",
             event_type: "OfferExportWasPrepared",
-        }
+        };
+
+        outgoing_message
     }
 
     #[test]
@@ -218,10 +246,14 @@ mod tests {
             causation_id: None,
             source: None,
         };
-        let row = |payload: &str, meta: OutboxEntryMetadata| ExistingRow {
-            id: message.id,
-            payload: payload.to_string(),
-            meta: serde_json_to_value(meta).unwrap(),
+        let row = |payload: &str, meta: OutboxEntryMetadata| {
+            let existing_row = ExistingRow {
+                id: message.id,
+                payload: payload.to_string(),
+                meta: serde_json_to_value(meta).unwrap(),
+            };
+
+            existing_row
         };
         let meta = metadata(&message, &other_event);
 

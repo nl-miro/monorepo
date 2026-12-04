@@ -108,44 +108,67 @@ pub struct ErrorBody {
 pub async fn list_sources(State(state): State<AppState>, Query(page): Query<Page>) -> Response {
     if !(1..=MAX_LIMIT).contains(&page.limit) {
         let message = format!("limit must be between 1 and {MAX_LIMIT}");
+
         return error(StatusCode::BAD_REQUEST, message);
     }
     let (Some(db), Some(objects)) = (state.db, state.object_storage) else {
         let message = "there is no database; start the service with DATABASE_URL";
+
         return error(StatusCode::SERVICE_UNAVAILABLE, message.to_string());
     };
 
     // Diesel's connections block, so query off the async runtime.
+
     match spawn_blocking(move || load_sources(&db, &objects, &page)).await {
-        Ok(Ok(sources)) => Json(SourcesResponse { sources }).into_response(),
+        Ok(Ok(sources)) => {
+            let output = Json(SourcesResponse { sources }).into_response();
+
+            output
+        }
         Ok(Err(message)) => error(StatusCode::INTERNAL_SERVER_ERROR, message),
         Err(join) => error(StatusCode::INTERNAL_SERVER_ERROR, join.to_string()),
     }
 }
 
 fn load_sources(db: &DbPool, objects: &ObjectStorage, page: &Page) -> Result<Vec<Source>, String> {
-    let mut connection = db.get().map_err(|error| error.to_string())?;
+    let mut connection = db.get().map_err(|error| {
+        let output = error.to_string();
+
+        output
+    })?;
     let records = sql_query(SOURCES_QUERY)
         .bind::<BigInt, _>(i64::from(page.limit))
         .bind::<BigInt, _>(i64::from(page.offset))
         .load::<SourceRecord>(&mut connection)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            let output = error.to_string();
+
+            output
+        })?;
     drop(connection);
-    records
+    let output = records
         .into_iter()
         .map(|record| {
             let body = objects
                 .get(RAW_SITEMAPS_BUCKET, record.id, &record.storage.0)
-                .map_err(|error| error.to_string())?;
-            Ok(Source {
+                .map_err(|error| {
+                    let output = error.to_string();
+
+                    output
+                })?;
+            let source = Source {
                 id: record.id,
                 retrieval_id: record.retrieval_id,
                 url: record.url,
                 retailer_code: record.retailer_code,
                 body,
-            })
+            };
+
+            Ok(source)
         })
-        .collect()
+        .collect();
+
+    output
 }
 
 fn error(status: StatusCode, error: String) -> Response {
@@ -188,11 +211,13 @@ mod postgres_tests {
             ..Default::default()
         });
         let request = || {
-            Request::builder()
+            let output = Request::builder()
                 .uri("/api/development/sitemaps/sources?limit=1")
                 .header("authorization", format!("Bearer {}", BEARER_TOKEN))
                 .body(Body::empty())
-                .unwrap()
+                .unwrap();
+
+            output
         };
         let response = server
             .runtime
@@ -209,6 +234,7 @@ mod postgres_tests {
             value,
             json!({"sources":[{"id":id,"retrieval_id":retrieval,"url":"https://shop.test/a","retailer_code":null,"body":body}]})
         );
+
         for (status, body) in [(404, "{}"), (503, "{}"), (200, "malformed")] {
             server.data.lock().unwrap().get_response = Some((status, body.into()));
             let response = server

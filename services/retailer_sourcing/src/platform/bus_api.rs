@@ -22,10 +22,12 @@ pub struct ErrorBody {
 
 /// The command, event and outbox runner routes, to nest under `/api`.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    let output = OpenApiRouter::new()
         .routes(routes!(run_commands))
         .routes(routes!(run_events))
-        .routes(routes!(run_outbox))
+        .routes(routes!(run_outbox));
+
+    output
 }
 
 /// Processes up to `limit` queued commands that are due, and waits for them.
@@ -46,6 +48,7 @@ async fn run_commands(State(bus): State<Option<BusHandle>>, request: RunCommands
     let Some(bus) = bus else {
         return unavailable_bus();
     };
+
     bus.commands.run(request).await.into_response()
 }
 
@@ -67,6 +70,7 @@ async fn run_events(State(bus): State<Option<BusHandle>>, request: RunEvents) ->
     let Some(bus) = bus else {
         return unavailable_bus();
     };
+
     bus.events.run(request).await.into_response()
 }
 
@@ -95,6 +99,7 @@ fn unavailable_bus() -> Response {
     let body = ErrorBody {
         error: "the command bus is not running; start the service with DATABASE_URL".to_owned(),
     };
+
     (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
 }
 

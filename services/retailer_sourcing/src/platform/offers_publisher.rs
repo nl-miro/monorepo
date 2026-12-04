@@ -27,17 +27,31 @@ impl OffersPublisher {
     }
 
     fn from_value(value: Result<String, VarError>, runtime: Handle) -> IoResult<Option<Self>> {
-        InboxClient::from_env_value(value, runtime)
-            .map(|client| client.map(|client| Self { client }))
-            .map_err(err_configuration)
+        let output = InboxClient::from_env_value(value, runtime)
+            .map(|client| {
+                client.map(|client| {
+                    let offers_publisher = Self { client };
+
+                    offers_publisher
+                })
+            })
+            .map_err(err_configuration);
+
+        output
     }
 
     /// Builds a publisher for `origin`; startup reads it from the environment.
     #[cfg(test)]
     pub fn new(origin: &str, runtime: Handle) -> IoResult<Self> {
-        InboxClient::new(origin, runtime)
-            .map(|client| Self { client })
-            .map_err(err_configuration)
+        let output = InboxClient::new(origin, runtime)
+            .map(|client| {
+                let offers_publisher = Self { client };
+
+                offers_publisher
+            })
+            .map_err(err_configuration);
+
+        output
     }
 }
 
@@ -46,7 +60,9 @@ impl OutboxPublisherPort for OffersPublisher {
     fn publish(&self, envelope: OutboundMessageEnvelope) -> Result<(), OutboxError> {
         let expected = envelope.metadata.message_id;
         let request = submission(envelope)?;
-        self.client.submit(&request, expected).map_err(err_delivery)
+        let output = self.client.submit(&request, expected).map_err(err_delivery);
+
+        output
     }
 }
 
@@ -62,15 +78,19 @@ fn submission(envelope: OutboundMessageEnvelope) -> Result<SubmitInboxRequest, O
         payload: Some(payload),
         routing_key: COMMAND.into(),
         message_id: Some(envelope.metadata.message_id.to_string()),
-        correlation_id: envelope.metadata.correlation_id.map(|id| id.to_string()),
-        source: Some(
-            envelope
-                .metadata
-                .source
-                .unwrap_or_else(|| "retailer_sourcing".into()),
-        ),
+        correlation_id: envelope.metadata.correlation_id.map(|id| {
+            let output = id.to_string();
+
+            output
+        }),
+        source: Some(envelope.metadata.source.unwrap_or_else(|| {
+            let output = "retailer_sourcing".into();
+
+            output
+        })),
     };
     request.validate().map_err(|_| err_payload())?;
+
     Ok(request)
 }
 
@@ -92,22 +112,37 @@ fn err_delivery(error: SubmitError) -> OutboxError {
     }
 }
 fn err_payload() -> OutboxError {
-    OutboxError::Conversion("outbox message must contain a valid offers inbox submission".into())
+    let outbox_error = OutboxError::Conversion(
+        "outbox message must contain a valid offers inbox submission".into(),
+    );
+
+    outbox_error
 }
 fn err_destination() -> OutboxError {
-    OutboxError::Routing("outbox message destination must be offers".into())
+    let outbox_error = OutboxError::Routing("outbox message destination must be offers".into());
+
+    outbox_error
 }
 fn err_transport() -> OutboxError {
-    OutboxError::Transport("offers inbox request failed".into())
+    let outbox_error = OutboxError::Transport("offers inbox request failed".into());
+
+    outbox_error
 }
 fn err_timeout() -> OutboxError {
-    OutboxError::Transport("offers inbox request timed out".into())
+    let outbox_error = OutboxError::Transport("offers inbox request timed out".into());
+
+    outbox_error
 }
 fn err_rejected() -> OutboxError {
-    OutboxError::Transport("offers inbox did not return durable acceptance".into())
+    let outbox_error =
+        OutboxError::Transport("offers inbox did not return durable acceptance".into());
+
+    outbox_error
 }
 fn err_acknowledgement() -> OutboxError {
-    OutboxError::Transport("offers inbox acknowledgement is invalid".into())
+    let outbox_error = OutboxError::Transport("offers inbox acknowledgement is invalid".into());
+
+    outbox_error
 }
 
 #[cfg(test)]

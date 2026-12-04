@@ -26,16 +26,16 @@ const MAX_LIMIT: u32 = 1000;
 /// Read persisted terminal events regardless of consumer status. These artifacts
 /// have no legacy offer projection. Queue retention therefore bounds this listing.
 const SOURCES_QUERY: &str = "
-    SELECT id, (payload::jsonb ->> 'run_id')::uuid AS run_id,
+    SELECT id, COALESCE(payload::jsonb ->> 'run_id', meta ->> 'correlation_id')::uuid AS run_id,
            payload::jsonb #>> '{source,GraphQl,product_id}' AS product_id,
            (payload::jsonb -> 'retailer_code')::text AS retailer_code,
-           payload::jsonb ->> 'fetched_at' AS fetched_at,
+           payload::jsonb ->> 'acquired_at' AS acquired_at,
            NULLIF(payload::jsonb -> 'context', 'null'::jsonb) AS context,
            payload::jsonb -> 'storage' AS storage
     FROM event_entries
-    WHERE event_type = 'OfferDetailsFetched'
+    WHERE event_type = 'OfferDetailsRetrievedUsingGraphQl'
       AND payload::jsonb #>> '{source,GraphQl,product_id}' IS NOT NULL
-    ORDER BY (payload::jsonb ->> 'fetched_at')::timestamptz DESC, id
+    ORDER BY (payload::jsonb ->> 'acquired_at')::timestamptz DESC, id
     LIMIT $1 OFFSET $2";
 
 #[derive(Deserialize, IntoParams)]
@@ -71,9 +71,10 @@ pub struct OfferSourceV2 {
     product_id: String,
     /// The retailer the offer belongs to.
     #[schema(value_type = String)]
-    retailer_code: RetailerCode,
-    /// When the artifact was fetched (RFC 3339).
-    fetched_at: String,
+    #[serde(rename = "retailer_code")]
+    rc: RetailerCode,
+    /// When sourcing acquired the artifact (RFC 3339).
+    acquired_at: String,
     /// Reference to the complete GraphQL JSON in object storage's `offer_details_raw` bucket.
     storage: OfferStorageMetadata,
     #[schema(value_type = Option<Object>)]
@@ -93,7 +94,7 @@ struct SourceRecord {
     #[diesel(sql_type = Text)]
     retailer_code: String,
     #[diesel(sql_type = Text)]
-    fetched_at: String,
+    acquired_at: String,
     #[diesel(sql_type = Jsonb)]
     storage: DbJson<OfferStorageMetadata>,
     #[diesel(sql_type = diesel::sql_types::Nullable<Jsonb>)]
@@ -122,45 +123,64 @@ pub struct ErrorBodyV2 {
 pub async fn list_sources(State(state): State<AppState>, Query(page): Query<PageV2>) -> Response {
     if !(1..=MAX_LIMIT).contains(&page.limit) {
         let message = format!("limit must be between 1 and {MAX_LIMIT}");
+
         return error(StatusCode::BAD_REQUEST, message);
     }
     let Some(db) = state.db else {
         let message = "there is no database; start the service with DATABASE_URL";
+
         return error(StatusCode::SERVICE_UNAVAILABLE, message.to_string());
     };
 
     // Diesel's connections block, so query off the async runtime.
+
     match spawn_blocking(move || load_sources(&db, &page)).await {
-        Ok(Ok(sources)) => Json(OfferSourcesV2Response { sources }).into_response(),
+        Ok(Ok(sources)) => {
+            let output = Json(OfferSourcesV2Response { sources }).into_response();
+
+            output
+        }
         Ok(Err(message)) => error(StatusCode::INTERNAL_SERVER_ERROR, message),
         Err(join) => error(StatusCode::INTERNAL_SERVER_ERROR, join.to_string()),
     }
 }
 
 fn load_sources(db: &DbPool, page: &PageV2) -> Result<Vec<OfferSourceV2>, String> {
-    let mut connection = db.get().map_err(|error| error.to_string())?;
+    let mut connection = db.get().map_err(|error| {
+        let output = error.to_string();
+
+        output
+    })?;
     let records = sql_query(SOURCES_QUERY)
         .bind::<BigInt, _>(i64::from(page.limit))
         .bind::<BigInt, _>(i64::from(page.offset))
         .load::<SourceRecord>(&mut connection)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            let output = error.to_string();
+
+            output
+        })?;
     drop(connection);
-    records
+    let output = records
         .into_iter()
         .map(|record| {
-            Ok(OfferSourceV2 {
+            let offer_source_v2 = OfferSourceV2 {
                 id: record.id,
                 run_id: record.run_id,
                 product_id: record.product_id,
-                retailer_code: from_str(&record.retailer_code).map_err(|error| {
+                rc: from_str(&record.retailer_code).map_err(|error| {
                     format!("Invalid retailer code in event {}: {error}", record.id)
                 })?,
-                fetched_at: record.fetched_at,
+                acquired_at: record.acquired_at,
                 storage: record.storage.0,
                 context: record.context.map(|v| v.0),
-            })
+            };
+
+            Ok(offer_source_v2)
         })
-        .collect()
+        .collect();
+
+    output
 }
 
 fn error(status: StatusCode, error: String) -> Response {
@@ -172,7 +192,7 @@ mod postgres_tests {
     use crate::app as imported_app;
     use crate::platform::auth::BEARER_TOKEN;
     use diesel::sql_query as diesel_sql_query;
-    use diesel::sql_types::Integer;
+    use diesel::sql_types::{Integer, Nullable};
     use serde_json::from_slice;
     use tokio::runtime::Runtime;
 
@@ -188,7 +208,7 @@ mod postgres_tests {
     fn sources_include_terminal_events_in_time_order_and_normalize_historical_codes() {
         let db = Database::new();
         let storage = OfferStorageMetadata {
-            scraped_at: None,
+            acquired_at: "2026-11-01T10:00:00Z".parse().unwrap(),
             content_size: 123,
             object_storage_id: Uuid::now_v7(),
             external_id: Uuid::now_v7(),
@@ -201,7 +221,7 @@ mod postgres_tests {
         for (id, kind, source, retailer, time, status) in [
             (
                 older,
-                "OfferDetailsFetched",
+                "OfferDetailsRetrievedUsingGraphQl",
                 json!({"GraphQl":{"product_id":"gid://shopify/Product/1"}}),
                 "AnkerAu",
                 "2026-11-01T10:00:00Z",
@@ -209,7 +229,7 @@ mod postgres_tests {
             ),
             (
                 newest,
-                "OfferDetailsFetched",
+                "OfferDetailsRetrievedUsingGraphQl",
                 json!({"GraphQl":{"product_id":"gid://shopify/Product/2"}}),
                 "ankerca",
                 "2026-11-01T12:00:00Z",
@@ -217,7 +237,7 @@ mod postgres_tests {
             ),
             (
                 tied,
-                "OfferDetailsFetched",
+                "OfferDetailsRetrievedUsingGraphQl",
                 json!({"GraphQl":{"product_id":"gid://shopify/Product/3"}}),
                 "ankerca",
                 "2026-11-01T12:00:00Z",
@@ -225,7 +245,7 @@ mod postgres_tests {
             ),
             (
                 Uuid::now_v7(),
-                "OfferDetailsFetched",
+                "OfferDetailsRetrievedUsingGraphQl",
                 json!({"Html":{"url":"https://example.test/p"}}),
                 "ankerau",
                 "2026-11-02T12:00:00Z",
@@ -240,17 +260,27 @@ mod postgres_tests {
                 0,
             ),
         ] {
-            let mut payload = json!({"run_id":run_id,"retailer_code":retailer,"source":source,"fetched_at":time,"storage":storage});
+            let mut payload = json!({"retailer_code":retailer,"source":source,"acquired_at":time,"storage":storage});
             if id == newest || id == tied {
                 payload["context"] = json!({"country":"CA","language":if id==newest {"EN"} else {"FR"},"currency":"CAD"});
             }
+            let meta = if id == older {
+                payload["run_id"] = json!(run_id);
+
+                None
+            } else {
+                let document = json!({"correlation_id":run_id});
+
+                Some(document)
+            };
             diesel_sql_query(
-                "INSERT INTO event_entries (id,event_type,payload,status) VALUES ($1,$2,$3,$4)",
+                "INSERT INTO event_entries (id,event_type,payload,status,meta) VALUES ($1,$2,$3,$4,$5)",
             )
             .bind::<SqlUuid, _>(id)
             .bind::<Text, _>(kind)
             .bind::<Text, _>(payload.to_string())
             .bind::<Integer, _>(status)
+            .bind::<Nullable<Jsonb>, _>(meta)
             .execute(&mut conn)
             .unwrap();
         }
@@ -289,6 +319,7 @@ mod postgres_tests {
             assert_eq!(value["sources"][0]["run_id"], run_id.to_string());
             assert_eq!(value["sources"][0]["retailer_code"], retailer);
             assert_eq!(value["sources"][0]["storage"], json!(storage));
+
             if id == newest || id == tied {
                 assert_eq!(
                     value["sources"][0]["context"]["language"],

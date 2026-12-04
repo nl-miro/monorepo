@@ -44,6 +44,7 @@ fn snapshot(conn: &mut PgConnection) -> Value {
             );
         }
     }
+
     result
 }
 
@@ -59,40 +60,61 @@ fn seed_legacy(conn: &mut PgConnection) {
         json!(42),
         json!(" ž  🔎 "),
     ];
+
     for (table, payload, size) in TABLES {
         for document in &documents {
             let id = Uuid::now_v7();
             let (columns, values, payload_column, data) = match table {
-                "sitemaps_raw" => (
-                    "retrieval_id,url,body_size",
-                    "gen_random_uuid(),'https://shop.test/sitemap',2147483647",
-                    "body",
-                    json!("ž 🔎"),
-                ),
-                "sitemaps_processed" => (
-                    "retrieval_id,retailer_code,document_size,url_count",
-                    "gen_random_uuid(),'ankerau',0,0",
-                    "document",
-                    document.clone(),
-                ),
-                "sitemaps_consolidated" => (
-                    "stats,\"references\",storage",
-                    "'{}','{}','{\"content_size\":123,\"extra\":true}'",
-                    "content",
-                    document.clone(),
-                ),
-                "offer_details_raw" => (
-                    "offer_id,url,body_size,retailer_code",
-                    "gen_random_uuid(),'https://shop.test/a',7,'ankerau'",
-                    "body",
-                    json!("ž 🔎"),
-                ),
-                _ => (
-                    "offer_id",
-                    "gen_random_uuid()",
-                    "document",
-                    document.clone(),
-                ),
+                "sitemaps_raw" => {
+                    let output = (
+                        "retrieval_id,url,body_size",
+                        "gen_random_uuid(),'https://shop.test/sitemap',2147483647",
+                        "body",
+                        json!("ž 🔎"),
+                    );
+
+                    output
+                }
+                "sitemaps_processed" => {
+                    let output = (
+                        "retrieval_id,retailer_code,document_size,url_count",
+                        "gen_random_uuid(),'ankerau',0,0",
+                        "document",
+                        document.clone(),
+                    );
+
+                    output
+                }
+                "sitemaps_consolidated" => {
+                    let output = (
+                        "stats,\"references\",storage",
+                        "'{}','{}','{\"content_size\":123,\"extra\":true}'",
+                        "content",
+                        document.clone(),
+                    );
+
+                    output
+                }
+                "offer_details_raw" => {
+                    let output = (
+                        "offer_id,url,body_size,retailer_code",
+                        "gen_random_uuid(),'https://shop.test/a',7,'ankerau'",
+                        "body",
+                        json!("ž 🔎"),
+                    );
+
+                    output
+                }
+                _ => {
+                    let output = (
+                        "offer_id",
+                        "gen_random_uuid()",
+                        "document",
+                        document.clone(),
+                    );
+
+                    output
+                }
             };
             sql_query(format!(
                 "INSERT INTO {table} (id,{columns}) VALUES ($1,{values})"
@@ -145,7 +167,11 @@ fn postgres_storage_preserves_rows_and_payloads_through_up_down_up() {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .find(|d| d["id"] == old["id"])
+                    .find(|d| {
+                        let output = d["id"] == old["id"];
+
+                        output
+                    })
                     .unwrap();
                 expected["storage"] = json!({"content_size": data["document"].to_string().len()});
             }
@@ -294,6 +320,7 @@ fn postgres_raw_object_cutover_removes_only_raw_sitemaps_and_guards_rollback() {
         if table == "sitemaps_raw" {
             continue;
         }
+
         for name in [table, payload] {
             assert_eq!(
                 json_query(

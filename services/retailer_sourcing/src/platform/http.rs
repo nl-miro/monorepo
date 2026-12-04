@@ -61,6 +61,7 @@ impl Error for FetchError {}
 pub struct Client;
 
 impl Client {
+    #[cfg(test)]
     /// Fetches `url` and returns the response body as text.
     ///
     /// Bodies that are gzip-compressed at the content level (e.g. `*.xml.gz`)
@@ -97,6 +98,7 @@ impl Client {
         route: &str,
     ) -> Result<String, FetchError> {
         let context = Request::new(url, if json_body.is_some() { "POST" } else { "GET" }, route);
+
         self.request_with_context(url, json_body, builder, context)
     }
 
@@ -117,10 +119,14 @@ impl Client {
             .build()
             .map_err(|error| context.failure("build", &error, None))?;
         let request = match json_body {
-            Some(body) => client
-                .post(url)
-                .header(CONTENT_TYPE, "application/json")
-                .body(body.to_owned()),
+            Some(body) => {
+                let output = client
+                    .post(url)
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(body.to_owned());
+
+                output
+            }
             None => client.get(url),
         }
         .build()
@@ -142,6 +148,7 @@ impl Client {
         let body = decode_body(&bytes)
             .map_err(|error| context.failure("decode", &error, Some(status.as_u16())))?;
         context.success(status.as_u16());
+
         Ok(body)
     }
 }
@@ -151,10 +158,13 @@ fn decode_body(bytes: &[u8]) -> Result<String, StdIoError> {
     if bytes.starts_with(&GZIP_MAGIC) {
         let mut text = String::new();
         GzDecoder::new(bytes).read_to_string(&mut text)?;
+
         Ok(text)
     } else {
         // Lossy decoding keeps a stray byte from failing the whole fetch.
-        Ok(String::from_utf8_lossy(bytes).into_owned())
+        let output = String::from_utf8_lossy(bytes).into_owned();
+
+        Ok(output)
     }
 }
 
@@ -223,6 +233,7 @@ mod tests {
         ] {
             assert!(error.message.contains(expected), "{error}");
         }
+
         for secret in [
             "query-secret",
             "private-fragment",
@@ -249,7 +260,9 @@ mod tests {
     fn gzip(text: &str) -> Vec<u8> {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(text.as_bytes()).unwrap();
-        encoder.finish().unwrap()
+        let output = encoder.finish().unwrap();
+
+        output
     }
 
     #[test]
@@ -265,9 +278,10 @@ mod tests {
     }
 }
 
-/// Process-wide offer routing, shared by cloned handlers.
+/// Workflow-specific proxy routing, shared only by clones of the same client.
 #[derive(Clone, Default)]
 pub struct OfferClient {
+    pool: &'static str,
     proxies: Arc<Vec<OfferProxy>>,
     cursor: Arc<AtomicUsize>,
     nordic_storefront_token: Option<HeaderValue>,
@@ -278,17 +292,58 @@ struct OfferProxy {
     url: String,
 }
 
-const OFFER_PROXIES: &[&str] = &["http://10.1.0.102:8888"];
+// const OFFER_PROXIES: &[&str] = &["http://10.1.0.102:8888"];
+const GRAPHQL_PROXIES: &[&str] = &[
+    "http://pkbnhcwu:ijuqjdiieo20@45.38.107.97:6014",
+    "http://pkbnhcwu:ijuqjdiieo20@198.23.243.226:6361",
+    "http://pkbnhcwu:ijuqjdiieo20@38.154.185.97:6370",
+    "http://pkbnhcwu:ijuqjdiieo20@191.96.254.138:6185",
+    "http://pkbnhcwu:ijuqjdiieo20@198.46.161.42:5092",
+    "http://pkbnhcwu:ijuqjdiieo20@64.137.10.153:5803",
+    "http://pkbnhcwu:ijuqjdiieo20@104.164.49.38:7693",
+    "http://pkbnhcwu:ijuqjdiieo20@23.26.71.145:5628",
+    "http://pkbnhcwu:ijuqjdiieo20@104.239.107.47:5699",
+    "http://pkbnhcwu:ijuqjdiieo20@23.27.208.120:5830",
+];
+const OFFER_DETAILS_PROXIES: &[&str] = &[
+    "http://pkbnhcwu:ijuqjdiieo20@45.38.107.97:6014",
+    "http://pkbnhcwu:ijuqjdiieo20@198.23.243.226:6361",
+    "http://pkbnhcwu:ijuqjdiieo20@38.154.185.97:6370",
+    "http://pkbnhcwu:ijuqjdiieo20@191.96.254.138:6185",
+    "http://pkbnhcwu:ijuqjdiieo20@198.46.161.42:5092",
+    "http://pkbnhcwu:ijuqjdiieo20@64.137.10.153:5803",
+    "http://pkbnhcwu:ijuqjdiieo20@104.164.49.38:7693",
+    "http://pkbnhcwu:ijuqjdiieo20@23.26.71.145:5628",
+    "http://pkbnhcwu:ijuqjdiieo20@104.239.107.47:5699",
+    "http://pkbnhcwu:ijuqjdiieo20@23.27.208.120:5830",
+];
+const SITEMAP_PROXIES: &[&str] = &[
+    "http://pkbnhcwu:ijuqjdiieo20@45.38.107.97:6014",
+    "http://pkbnhcwu:ijuqjdiieo20@198.23.243.226:6361",
+    "http://pkbnhcwu:ijuqjdiieo20@38.154.185.97:6370",
+    "http://pkbnhcwu:ijuqjdiieo20@191.96.254.138:6185",
+    "http://pkbnhcwu:ijuqjdiieo20@198.46.161.42:5092",
+    "http://pkbnhcwu:ijuqjdiieo20@64.137.10.153:5803",
+    "http://pkbnhcwu:ijuqjdiieo20@104.164.49.38:7693",
+    "http://pkbnhcwu:ijuqjdiieo20@23.26.71.145:5628",
+    "http://pkbnhcwu:ijuqjdiieo20@104.239.107.47:5699",
+    "http://pkbnhcwu:ijuqjdiieo20@23.27.208.120:5830",
+];
+const TOKEN_ACQUISITION_PROXIES: &[&str] = &[
+    "http://pkbnhcwu-rotate:ijuqjdiieo20@p.webshare.io:80",
+];
 
 impl OfferClient {
-    pub fn configured() -> Result<Self, StdIoError> {
-        let mut client = Self::from_urls(OFFER_PROXIES)?;
+    pub fn configured_offer_details() -> Result<Self, StdIoError> {
+        let mut client = Self::configured_pool("offer_details", OFFER_DETAILS_PROXIES)?;
         if let Some(value) = var_os("ANKER_NORDICS_STOREFRONT_TOKEN") {
             let invalid = || {
-                StdIoError::new(
+                let std_io_error = StdIoError::new(
                     ErrorKind::InvalidInput,
                     "invalid ANKER_NORDICS_STOREFRONT_TOKEN",
-                )
+                );
+
+                std_io_error
             };
             let value = value
                 .to_str()
@@ -298,12 +353,66 @@ impl OfferClient {
             token.set_sensitive(true);
             client.nordic_storefront_token = Some(token);
         }
+
         Ok(client)
     }
 
+    pub fn configured_graphql() -> Result<Self, StdIoError> {
+        Self::configured_pool("graphql", GRAPHQL_PROXIES)
+    }
+    pub fn configured_sitemaps() -> Result<Self, StdIoError> {
+        Self::configured_pool("sitemap", SITEMAP_PROXIES)
+    }
+    pub fn configured_token_acquisition() -> Result<Self, StdIoError> {
+        Self::configured_pool("token_acquisition", TOKEN_ACQUISITION_PROXIES)
+    }
+    fn configured_pool(pool: &'static str, urls: &[&str]) -> Result<Self, StdIoError> {
+        let invalid = || {
+            StdIoError::new(
+                ErrorKind::InvalidInput,
+                format!("invalid or empty {pool} proxy list"),
+            )
+        };
+        if urls.is_empty() {
+            return Err(invalid());
+        }
+        let mut client = Self::from_urls(urls).map_err(|_| invalid())?;
+        client.pool = pool;
+
+        Ok(client)
+    }
+    fn route_name(&self, index: usize) -> String {
+        if index == 0 {
+            return "direct".into();
+        }
+        if self.pool.is_empty() {
+            return format!("proxy_{index}");
+        }
+        let route = format!("{}_proxy_{index}", self.pool);
+
+        route
+    }
+    pub fn get_storefront(&self, url: &str) -> Result<String, FetchError> {
+        let index = self.next_route();
+        let mut context = Request::new(url, "GET", &self.route_name(index));
+        let mut builder = ReqwestBlockingClient::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(60));
+        if index > 0 {
+            context.proxy(&self.proxies[index - 1].url);
+            builder = builder.proxy(self.proxies[index - 1].client.clone());
+        }
+
+        Client.request_with_context(url, None, builder, context)
+    }
+
     fn from_urls(urls: &[&str]) -> Result<Self, StdIoError> {
-        let invalid =
-            || StdIoError::new(ErrorKind::InvalidInput, "invalid hardcoded offer proxy URL");
+        let invalid = || {
+            let std_io_error =
+                StdIoError::new(ErrorKind::InvalidInput, "invalid hardcoded offer proxy URL");
+
+            std_io_error
+        };
         let mut proxies = Vec::new();
         {
             for entry in urls {
@@ -317,18 +426,29 @@ impl OfferClient {
                 });
             }
         }
-        Ok(Self {
+        let offer_client = Self {
             proxies: Arc::new(proxies),
             ..Self::default()
-        })
+        };
+
+        Ok(offer_client)
     }
 
     fn next_route(&self) -> usize {
-        self.cursor
+        if self.proxies.is_empty() {
+            return 0;
+        }
+        let output = self
+            .cursor
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                Some((current + 1) % (self.proxies.len() + 1))
+                let output = (current + 1) % self.proxies.len();
+
+                Some(output)
             })
             .unwrap()
+            + 1;
+
+        output
     }
 
     pub fn get(&self, url: &str) -> Result<String, FetchError> {
@@ -367,13 +487,18 @@ impl OfferClient {
             .redirect(Policy::none());
         let index = self.next_route();
         let route = if index == 0 {
-            "direct".to_string()
+            let output = "direct".to_string();
+
+            output
         } else {
             context.proxy(&self.proxies[index - 1].url);
             builder = builder.proxy(self.proxies[index - 1].client.clone());
-            format!("proxy_{index}")
+            let message = self.route_name(index);
+
+            message
         };
         context.route(&route);
+
         Client.request_with_context(url, Some(body), builder, context)
     }
 
@@ -384,9 +509,13 @@ impl OfferClient {
     fn request(&self, url: &str, json_body: Option<&str>) -> Result<String, FetchError> {
         let index = self.next_route();
         let route = if index == 0 {
-            "direct".into()
+            let output = "direct".into();
+
+            output
         } else {
-            format!("proxy_{index}")
+            let message = self.route_name(index);
+
+            message
         };
         let mut context = Request::new(
             url,
@@ -410,6 +539,7 @@ impl OfferClient {
                 let error = StdIoError::other(
                     "ANKER_NORDICS_STOREFRONT_TOKEN is required for Nordic market downloads",
                 );
+
                 context.failure("build", &error, None)
             })?;
             if let Ok(value) = token.to_str() {
@@ -419,6 +549,7 @@ impl OfferClient {
             headers.insert("X-Shopify-Storefront-Access-Token", token);
             builder = builder.default_headers(headers).redirect(Policy::none());
         }
+
         Client.request_with_context(url, json_body, builder, context)
     }
 }
@@ -457,18 +588,19 @@ mod routing_tests {
     }
     #[test]
     fn rotation_is_shared_and_supports_multiple_proxies() {
-        for count in 0..=2 {
+        for count in [0, 1, 2, 10] {
             let value = vec!["http://127.0.0.1:8888"; count];
             let client = OfferClient::from_urls(&value).unwrap();
             let clone = client.clone();
-            for i in 0..12 {
+
+            for i in 0..32 {
                 assert_eq!(
                     if i % 2 == 0 {
                         client.next_route()
                     } else {
                         clone.next_route()
                     },
-                    i % (count + 1)
+                    if count == 0 { 0 } else { i % count + 1 }
                 );
             }
         }
@@ -476,6 +608,7 @@ mod routing_tests {
     #[test]
     fn configuration_validation() {
         assert!(OfferClient::from_urls(&[]).is_ok());
+
         for value in ["bad", "socks5://localhost:8888", ""] {
             assert!(OfferClient::from_urls(&[value]).is_err());
         }

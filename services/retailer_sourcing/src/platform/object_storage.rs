@@ -34,9 +34,8 @@ pub struct Stored<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OfferStorageMetadata {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>)]
-    pub scraped_at: Option<DateTime<Utc>>,
+    #[schema(value_type = String, format = "date-time")]
+    pub acquired_at: DateTime<Utc>,
     pub content_size: u64,
     #[schema(value_type = String, format = "uuid")]
     pub object_storage_id: Uuid,
@@ -55,7 +54,7 @@ pub struct ObjectStorageMetadata {
 pub enum Error {
     #[error("{0}")]
     Configuration(&'static str),
-    #[error("object storage: {0}")]
+    #[error("object storage")]
     Client(#[from] ObjectStorageClientError),
     #[error("object storage record does not match its local reference")]
     InvalidRecord,
@@ -69,22 +68,33 @@ pub struct ObjectStorage {
 
 impl ObjectStorage {
     pub fn from_env(runtime: Handle) -> Result<Self, Error> {
-        let url = var("OBJECT_STORAGE_URL")
-            .map_err(|_| Error::Configuration("OBJECT_STORAGE_URL is required"))?;
-        let token = var("OBJECT_STORAGE_TOKEN")
-            .map_err(|_| Error::Configuration("OBJECT_STORAGE_TOKEN is required"))?;
-        Self::new(&url, &token, runtime)
+        let url = var("OBJECT_STORAGE_URL").map_err(|_| {
+            let error = Error::Configuration("OBJECT_STORAGE_URL is required");
+
+            error
+        })?;
+        let token = var("OBJECT_STORAGE_TOKEN").map_err(|_| {
+            let error = Error::Configuration("OBJECT_STORAGE_TOKEN is required");
+
+            error
+        })?;
+        let object_storage = Self::new(&url, &token, runtime);
+
+        object_storage
     }
 
     pub fn new(url: &str, token: &str, runtime: Handle) -> Result<Self, Error> {
         let http = ReqwestClient::builder()
+            .no_proxy()
             .timeout(Duration::from_secs(30))
             .redirect(Policy::none())
             .retry(reqwest_retry_never())
             .build()
             .map_err(ObjectStorageClientError::from)?;
         let client = Client::with_http_client(http, url, token, Transport::Rest)?;
-        Ok(Self { client, runtime })
+        let object_storage = Self { client, runtime };
+
+        Ok(object_storage)
     }
 
     /// Call only from a blocking worker, never an async runtime task.
@@ -98,18 +108,45 @@ impl ObjectStorage {
         if id.get_version_num() != 7 || id.get_variant() != Variant::RFC4122 {
             return Err(Error::InvalidRecord);
         }
+
         Ok(id)
     }
 
-    pub fn create_offer(&self, bucket: &str, body: &str) -> Result<OfferStorageMetadata, Error> {
-        let external_id = Uuid::now_v7();
+    pub fn create_offer(
+        &self,
+        bucket: &str,
+        body: &str,
+        acquired_at: DateTime<Utc>,
+    ) -> Result<OfferStorageMetadata, Error> {
+        self.create_offer_with_key(bucket, body, Uuid::now_v7(), acquired_at)
+    }
+
+    /// Retry an immutable derived artifact using its source object as the bucket-scoped key.
+    pub fn create_derived_offer(
+        &self,
+        bucket: &str,
+        source: &OfferStorageMetadata,
+        body: &str,
+    ) -> Result<OfferStorageMetadata, Error> {
+        self.create_offer_with_key(bucket, body, source.object_storage_id, source.acquired_at)
+    }
+
+    fn create_offer_with_key(
+        &self,
+        bucket: &str,
+        body: &str,
+        external_id: Uuid,
+        acquired_at: DateTime<Utc>,
+    ) -> Result<OfferStorageMetadata, Error> {
         let object_storage_id = self.create(bucket, external_id, body)?;
-        Ok(OfferStorageMetadata {
-            scraped_at: None,
+        let offer_storage_metadata = OfferStorageMetadata {
+            acquired_at,
             content_size: body.len() as u64,
             object_storage_id,
             external_id,
-        })
+        };
+
+        Ok(offer_storage_metadata)
     }
 
     pub fn get_offer(&self, bucket: &str, storage: &OfferStorageMetadata) -> Result<String, Error> {
@@ -140,6 +177,7 @@ impl ObjectStorage {
         {
             return Err(Error::InvalidRecord);
         }
+
         Ok(record.payload)
     }
 }

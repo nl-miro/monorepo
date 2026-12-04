@@ -13,7 +13,6 @@ pub mod state;
 use db::DbError;
 use db::DbPool;
 use db::connect as db_connect;
-use http::Client;
 use http::OfferClient;
 use object_storage::ObjectStorage;
 
@@ -29,8 +28,11 @@ pub(crate) mod test_objects;
 /// The raw capabilities features are built from.
 pub struct Platform {
     pub db: DbPool,
-    pub http: Client,
-    pub offer_http: OfferClient,
+    pub graphql_http: OfferClient,
+    pub offer_details_http: OfferClient,
+    pub sitemap_http: OfferClient,
+    pub token_http: OfferClient,
+
     pub object_storage: ObjectStorage,
 }
 
@@ -40,13 +42,21 @@ impl Platform {
     pub fn connect(
         database_url: &str,
         object_storage: ObjectStorage,
-        offer_http: OfferClient,
+        graphql_http: OfferClient,
+        offer_details_http: OfferClient,
+        sitemap_http: OfferClient,
+        token_http: OfferClient,
     ) -> Result<Self, DbError> {
-        Ok(Self {
+        let platform = Self {
             db: db_connect(database_url)?,
-            http: Client,
-            offer_http,
+            graphql_http,
+            offer_details_http,
+            sitemap_http,
+            token_http,
+
             object_storage,
-        })
+        };
+
+        Ok(platform)
     }
 }

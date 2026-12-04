@@ -28,8 +28,14 @@ pub(crate) async fn run(state: AppState, body: Value) -> (StatusCode, Value) {
     let response = app(state).oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let body = from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
-    (status, body)
+    let body = from_slice(&bytes).unwrap_or_else(|_| {
+        let document = json!(String::from_utf8_lossy(&bytes));
+
+        document
+    });
+    let output = (status, body);
+
+    output
 }
 
 #[tokio::test]
@@ -115,6 +121,7 @@ async fn delegates_batch_results_and_sanitizes_panics() {
         };
         let (actual_status, body) = run(state, json!({"limit":2})).await;
         assert_eq!(actual_status, status);
+
         if status == StatusCode::INTERNAL_SERVER_ERROR {
             assert_error_id(body.as_str().unwrap());
         } else if result["processed"].is_null() {
@@ -154,6 +161,7 @@ async fn documents_shared_schemas_with_bounds_and_errors() {
         spec["components"]["schemas"]["RunRequest"]["properties"]["limit"]["maximum"],
         1000
     );
+
     for status in ["400", "413", "415", "500", "503"] {
         assert!(operation["responses"][status].is_object());
     }

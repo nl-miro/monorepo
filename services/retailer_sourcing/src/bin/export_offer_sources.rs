@@ -1,3 +1,5 @@
+#![allow(clippy::let_and_return)]
+
 //! Writes every downloaded offer page in `offer_details_raw` to
 //! `<data_dir>/<retailer>/offer_details/sources/<url path>.html`.
 //!
@@ -13,7 +15,6 @@ use fs::create_dir_all;
 use fs::write;
 use panic::catch_unwind;
 use process::exit;
-use retailer_data_extractor::classify_link_for;
 use tokio::runtime::Runtime;
 
 use retailer_sourcing::json::Json;
@@ -63,12 +64,18 @@ struct PageRecord {
 fn fetch_page(record: PageRecord, objects: &ObjectStorage) -> Result<Page, String> {
     let body = objects
         .get_offer(RAW_OFFERS_BUCKET, &record.storage.0)
-        .map_err(|e| e.to_string())?;
-    Ok(Page {
+        .map_err(|e| {
+            let output = e.to_string();
+
+            output
+        })?;
+    let page = Page {
         url: record.url,
         retailer_code: record.retailer_code,
         body,
-    })
+    };
+
+    Ok(page)
 }
 
 fn main() {
@@ -84,8 +91,16 @@ fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or("usage: export_offer_sources <data_dir>")?;
     let database_url = var("DATABASE_URL").map_err(|_| "DATABASE_URL must be set")?;
-    let runtime = Runtime::new().map_err(|e| e.to_string())?;
-    let objects = ObjectStorage::from_env(runtime.handle().clone()).map_err(|e| e.to_string())?;
+    let runtime = Runtime::new().map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+    let objects = ObjectStorage::from_env(runtime.handle().clone()).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
 
     let mut written = 0;
     let mut disowned = 0;
@@ -93,21 +108,34 @@ fn run() -> Result<(), String> {
     let mut unclassifiable = HashSet::new();
     let mut after = Uuid::nil();
     loop {
-        let mut connection = PgConnection::establish(&database_url).map_err(|e| e.to_string())?;
+        let mut connection = PgConnection::establish(&database_url).map_err(|e| {
+            let output = e.to_string();
+
+            output
+        })?;
         let records: Vec<PageRecord> = sql_query(PAGES_QUERY)
             .bind::<SqlUuid, _>(after)
             .bind::<Integer, _>(BATCH_SIZE)
             .load(&mut connection)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                let output = e.to_string();
+
+                output
+            })?;
         drop(connection);
         let Some(last) = records.last() else { break };
         after = last.id;
 
         for record in records {
             let page = fetch_page(record, &objects)?;
+
             match export_page(&data_dir, &page, &mut unclassifiable) {
-                Ok(Exported::Written) => written += 1,
-                Ok(Exported::Disowned) => disowned += 1,
+                Ok(Exported::Written) => {
+                    written += 1;
+                }
+                Ok(Exported::Disowned) => {
+                    disowned += 1;
+                }
                 Err(error) => {
                     eprintln!("skipped {}: {error}", page.url);
                     skipped += 1;
@@ -120,6 +148,7 @@ fn run() -> Result<(), String> {
         "wrote {written} pages to {}, left out {disowned} disowned by their retailer, skipped {skipped}",
         data_dir.display()
     );
+
     Ok(())
 }
 
@@ -133,13 +162,17 @@ fn export_page(
     page: &Page,
     unclassifiable: &mut HashSet<RetailerCode>,
 ) -> Result<Exported, String> {
-    let retailer =
-        RetailerCode::try_from(page.retailer_code.as_str()).map_err(|e| e.to_string())?;
-    if disowns(retailer, &page.url, unclassifiable) {
+    let rc = RetailerCode::try_from(page.retailer_code.as_str()).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
+    if disowns(rc, &page.url, unclassifiable) {
         return Ok(Exported::Disowned);
     }
 
-    write_page(data_dir, retailer, page)?;
+    write_page(data_dir, rc, page)?;
+
     Ok(Exported::Written)
 }
 
@@ -152,43 +185,70 @@ fn export_page(
 ///
 /// A classifier that is not written yet panics; that retailer's pages are all kept, and it is
 /// only asked once.
-fn disowns(retailer: RetailerCode, url: &str, unclassifiable: &mut HashSet<RetailerCode>) -> bool {
-    if unclassifiable.contains(&retailer) {
+fn disowns(rc: RetailerCode, url: &str, unclassifiable: &mut HashSet<RetailerCode>) -> bool {
+    if unclassifiable.contains(&rc) {
         return false;
     }
 
-    match catch_unwind(|| classify_link_for(retailer, url, "", 0)) {
-        Ok(kind) => kind == Some(LinkKind::NotInterested),
+    let cfg = retailer_data_extractor::load_retailer_config(rc).unwrap();
+
+    match catch_unwind(|| cfg.classify(url, "", 0)) {
+        Ok(kind) => {
+            let output = kind == LinkKind::NotInterested;
+
+            output
+        }
         Err(_) => {
-            unclassifiable.insert(retailer);
+            unclassifiable.insert(rc);
+
             false
         }
     }
 }
 
-fn write_page(data_dir: &Path, retailer: RetailerCode, page: &Page) -> Result<(), String> {
+fn write_page(data_dir: &Path, rc: RetailerCode, page: &Page) -> Result<(), String> {
     let dir = data_dir
-        .join(retailer.as_str())
+        .join(rc.as_str())
         .join("offer_details")
         .join("sources");
-    create_dir_all(&dir).map_err(|e| e.to_string())?;
+    create_dir_all(&dir).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
 
     let path = dir.join(file_name(&page.url)?);
-    write(&path, &page.body).map_err(|e| format!("{}: {e}", path.display()))
+    let output = write(&path, &page.body).map_err(|e| {
+        let message = format!("{}: {e}", path.display());
+
+        message
+    });
+
+    output
 }
 
 /// The decoded URL path with `/` replaced by `-`, as in the data repos:
 /// `https://www.anker.com/au/products/a1256` becomes `au-products-a1256.html`.
 fn file_name(url: &str) -> Result<String, String> {
-    let url = Url::parse(url).map_err(|e| e.to_string())?;
+    let url = Url::parse(url).map_err(|e| {
+        let output = e.to_string();
+
+        output
+    })?;
     // Decoded, since percent-encoded non-Latin paths exceed the 255-byte limit
     // on file names.
     let path = percent_decode_str(url.path()).decode_utf8_lossy();
     let path = path.trim_matches('/').replace('/', "-");
     if path.is_empty() {
-        return Err("the URL has no path".to_string());
+        {
+            let output = "the URL has no path".to_string();
+
+            return Err(output);
+        };
     }
-    Ok(format!("{path}.html"))
+    let message = format!("{path}.html");
+
+    Ok(message)
 }
 
 #[cfg(test)]
@@ -276,12 +336,22 @@ mod tests {
         let server = Server::new();
         let objects = server.client();
         let body = "<html>ž 🔎</html>";
-        let storage = objects.create_offer(RAW_OFFERS_BUCKET, body).unwrap();
-        let record = || PageRecord {
-            id: Uuid::now_v7(),
-            url: "https://shop.test/page".into(),
-            retailer_code: "ankerau".into(),
-            storage: Json(storage),
+        let storage = objects
+            .create_offer(
+                RAW_OFFERS_BUCKET,
+                body,
+                "2026-10-26T12:00:00Z".parse().unwrap(),
+            )
+            .unwrap();
+        let record = || {
+            let page_record = PageRecord {
+                id: Uuid::now_v7(),
+                url: "https://shop.test/page".into(),
+                retailer_code: "ankerau".into(),
+                storage: Json(storage),
+            };
+
+            page_record
         };
         let page = fetch_page(record(), &objects).unwrap();
         let dir = temp_dir().join(format!("offer-export-{}", Uuid::now_v7()));

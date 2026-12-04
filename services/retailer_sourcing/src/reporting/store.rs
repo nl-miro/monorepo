@@ -64,25 +64,35 @@ pub(super) fn load(connection: &mut PgConnection) -> QueryResult<DatabaseTables>
         .into_iter()
         .map(|record| {
             let unsigned = |value: i64| {
-                u64::try_from(value).map_err(|e| Error::DeserializationError(Box::new(e)))
+                let output = u64::try_from(value).map_err(|e| {
+                    let error = Error::DeserializationError(Box::new(e));
+
+                    error
+                });
+
+                output
             };
             let table_bytes = unsigned(record.table_bytes)?;
             let index_bytes = unsigned(record.index_bytes)?;
-            Ok(TableStats {
+            let table_stats = TableStats {
                 table_name: record.table_name,
                 row_count: unsigned(record.row_count)?,
                 table_bytes,
                 index_bytes,
                 total_bytes: table_bytes + index_bytes,
-            })
+            };
+
+            Ok(table_stats)
         })
         .collect::<QueryResult<Vec<_>>>()?;
-    Ok(DatabaseTables {
+    let database_tables = DatabaseTables {
         schema_name: schema.schema_name,
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         row_count_kind: RowCountKind::Estimated,
         tables,
-    })
+    };
+
+    Ok(database_tables)
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -165,9 +175,13 @@ pub(super) fn load_entry_statuses_at(
         let entry = StatusCount {
             status: record.status,
             status_text,
-            count: u64::try_from(record.count)
-                .map_err(|e| DieselResultError::DeserializationError(Box::new(e)))?,
+            count: u64::try_from(record.count).map_err(|e| {
+                let diesel_result_error = DieselResultError::DeserializationError(Box::new(e));
+
+                diesel_result_error
+            })?,
         };
+
         match record.kind.as_str() {
             "inbox" => report.inbox_entries.push(entry),
             "command" => report.command_entries.push(entry),
@@ -176,6 +190,7 @@ pub(super) fn load_entry_statuses_at(
             _ => unreachable!("queue kinds are literals in the reporting query"),
         }
     }
+
     Ok(report)
 }
 
@@ -199,6 +214,7 @@ mod postgres_tests {
         let url = var("DATABASE_URL_TEST").expect("DATABASE_URL_TEST");
         let mut conn = PgConnection::establish(&url).unwrap();
         conn.batch_execute("CREATE TEMP TABLE command_entries(status integer, scheduled_at timestamptz, received_at timestamptz DEFAULT '2000-01-01Z'); CREATE TEMP TABLE event_entries(LIKE command_entries INCLUDING DEFAULTS); CREATE TEMP TABLE inbox_entries(LIKE command_entries INCLUDING DEFAULTS); CREATE TEMP TABLE outbox_entries(LIKE command_entries INCLUDING DEFAULTS); SET TIME ZONE 'America/New_York';").unwrap();
+
         for date in ["2026-03-08T12:00:00Z", "2026-12-31T23:59:59Z"] {
             let now = ChronoDateTime::parse_from_rfc3339(date)
                 .unwrap()
@@ -307,13 +323,12 @@ mod postgres_tests {
     #[test]
     #[ignore = "requires DATABASE_URL_TEST; run make test-postgres"]
     fn postgres_scheduled_indexes_round_trip_and_explain() {
+        use crate::platform::test_db::Database;
         use chrono::DateTime as ChronoDateTime2;
         use chrono::Utc as ChronoUtc3;
         use diesel::result::Error as DieselResultError2;
         use diesel::sql_query as diesel_sql_query3;
         use serde_json::to_value;
-        use std::env::var as std_env_var;
-        use uuid::Uuid;
 
         use diesel::sql_types::Text;
         use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
@@ -324,7 +339,9 @@ mod postgres_tests {
             value: String,
         }
         fn lines(conn: &mut PgConnection, query: &str) -> Vec<Line> {
-            diesel_sql_query3(query).load(conn).unwrap()
+            let output = diesel_sql_query3(query).load(conn).unwrap();
+
+            output
         }
         fn explain(conn: &mut PgConnection, query: &str, phase: &str) {
             use diesel::sql_query as diesel_sql_query4;
@@ -338,19 +355,16 @@ mod postgres_tests {
                 .load(conn)
                 .unwrap();
             println!("{phase}");
+
             for row in plan {
                 println!("{}", row.line);
             }
         }
 
-        let url = std_env_var("DATABASE_URL_TEST").expect("DATABASE_URL_TEST");
-        let mut conn = PgConnection::establish(&url).unwrap();
-        // Roll back the private schema and fixtures even when an assertion fails.
+        let db = Database::at("20261030000001");
+        let mut conn = db.pool.get().unwrap();
         conn.test_transaction::<_, DieselResultError2, _>(|conn| {
-            let schema = format!("reporting_indexes_{}", Uuid::now_v7().simple());
-            conn.batch_execute(&format!("CREATE SCHEMA {schema}; SET LOCAL search_path TO {schema}")).unwrap();
             const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
-            conn.run_pending_migrations(MIGRATIONS).unwrap();
             let index_query = "SELECT indexname || ': ' || indexdef AS value FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname";
             let migrated_indexes = lines(conn, index_query);
             assert_eq!(conn.revert_last_migration(MIGRATIONS).unwrap().to_string(), "20261030000001");
@@ -379,12 +393,12 @@ mod postgres_tests {
             for queue in ["inbox_entries", "command_entries", "event_entries", "outbox_entries"] {
                 assert_eq!(before[queue].as_array().unwrap().iter().map(|entry| entry["count"].as_u64().unwrap()).sum::<u64>(), 200);
             }
-            let query = ["command", "event", "inbox", "outbox"].map(|kind| format!(
+            let query = ["command", "event", "inbox", "outbox"].map(|kind| { let message = format!(
                 "SELECT '{kind}' AS kind, status, COUNT(*) AS count FROM {kind}_entries WHERE scheduled_at >= '2026-12-31Z'::timestamptz AND scheduled_at < '2027-01-01Z'::timestamptz GROUP BY status"
-            )).join(" UNION ALL ") + " ORDER BY kind, status";
+            ); message }).join(" UNION ALL ") + " ORDER BY kind, status";
             println!("PostgreSQL: {:?}", lines(conn, "SELECT version() AS value"));
             explain(conn, &query, "Baseline (existing worker indexes)");
-            conn.run_pending_migrations(MIGRATIONS).unwrap();
+            conn.run_next_migration(MIGRATIONS).unwrap();
             assert_eq!(lines(conn, index_query), migrated_indexes);
             assert_eq!(to_value(load_entry_statuses_at(conn, now).unwrap()).unwrap(), before);
             explain(conn, &query, "After scheduled_at indexes");
@@ -393,9 +407,10 @@ mod postgres_tests {
             conn.revert_last_migration(MIGRATIONS).unwrap();
             assert_eq!(lines(conn, index_query), baseline_indexes);
             assert_eq!(to_value(load_entry_statuses_at(conn, now).unwrap()).unwrap(), before);
-            conn.run_pending_migrations(MIGRATIONS).unwrap();
+            conn.run_next_migration(MIGRATIONS).unwrap();
             assert_eq!(lines(conn, index_query), migrated_indexes);
             assert_eq!(to_value(load_entry_statuses_at(conn, now).unwrap()).unwrap(), before);
+
             Ok(())
         });
     }

@@ -1,3 +1,5 @@
+#![allow(clippy::let_and_return)]
+
 //! Shared object-storage access and typed JSONB codecs for the service and exports.
 #[path = "platform/db/json.rs"]
 pub mod json;
