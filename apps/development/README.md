@@ -13,9 +13,9 @@ storefronts.
 | ----------------------------- | --------------------------------------------------------------------------------------- |
 | `process-sitemap-sources`     | `sitemaps/sources/<retrieval id>/` to `sitemaps/processed/<retrieval id>.json`          |
 | `consolidate-sitemap-sources` | Processed sitemap trees to `sitemaps/consolidate/` URL groups                           |
-| `extract-offer-details`       | `offer_details/sources/*.html` to `offer_details/extracted/*.json`                      |
-| `normalize-offer-details`     | Extracted offers to `offer_details/normalized/`                                         |
-| `structuralize-offer-details` | Normalized offers to `offer_details/structuralized/`                                    |
+| `extract-offer-details`       | `offer_details/html-sources/*.html` to `offer_details/html-extracted/*.json`                      |
+| `normalize-offer-details`     | Extracted offers to `offer_details/html-normalized/`                                         |
+| `structuralize-offer-details` | Normalized offers to `offer_details/html-structuralized/`                                    |
 | `process-offer-details`       | All offer stages through the extractor crate's CLI; its final folder is `structurized/` |
 
 Paths are under `<DATA_DIR>/<retailer>/`. Failed offer stages remove stale
@@ -23,7 +23,10 @@ output and report errors while continuing with other pages.
 
 `dump-sitemap-sources` downloads source files from the retailer sourcing
 development API. `dump-offer-details` first lists database metadata from that
-API, then downloads HTML directly from object storage. Both use
+API, then downloads both HTML and GraphQL sources directly from object storage.
+The combined command paginates both listings independently. Stage directories
+use type prefixes, such as html-sources and html-extracted under offer_details,
+and graphql-sources and graphql-extracted under offer_details. Both use
 `RETAILER_SOURCING_URL` (default `http://localhost:3000`) and optionally
 `RETAILER_SOURCING_TOKEN` to override the repository development token. For
 `dump-offer-details`, also set `OBJECT_STORAGE_URL` (default
@@ -34,14 +37,17 @@ validates the ID, bucket, external ID and UTF-8 byte length, and writes the
 payload. Older copies are skipped before downloading; individual download or
 validation failures are reported as skipped sources while other sources
 continue. The offline stages operate on existing files without a running
-service.
+service. HTML sources with stored locale context are written under
+`offer_details/html-sources/<COUNTRY>-<LANGUAGE>/`; sources without context
+are written directly under `html-sources/`. Later stages preserve these locale
+subfolders.
 
 ## Offer details v2 sources
 
-`make dump-offer-details-v2 DATA_DIR=../data` from the root lists
+`make dump-offer-details DATA_DIR=../data` from the root lists
 `/api/development/offer-details-v2/sources`, then downloads complete GraphQL
 artifacts from object storage with the same environment settings as v1. Files
-are `<DATA_DIR>/<retailer>/offer_details_v2/sources/<numeric Shopify product ID>.json`.
+are `<DATA_DIR>/<retailer>/offer_details/graphql-sources/<numeric Shopify product ID>.json`.
 Each file preserves the stored JSON bytes: artifact schema version 1, merged
 product, and original request/response pages. V2 is the pipeline version, not a
 change to the stored artifact version. The newest successfully downloaded copy
@@ -193,8 +199,8 @@ hidden but available to screen readers. The icon column retains its full width
 so status columns align across empty and populated collections.
 
 Multi-market v2 sources include context metadata. The same
-`dump-offer-details-v2` command saves each market independently under
-`<retailer>/offer_details_v2/sources/<COUNTRY>-<LANGUAGE>/<product-id>.json`.
+`dump-offer-details` command saves each market independently under
+`<retailer>/offer_details/graphql-sources/<COUNTRY>-<LANGUAGE>/<product-id>.json`.
 Historical context-free sources retain their flat paths. Contextual artifacts
 have schema version 2 and preserve all original request/response evidence.
 
@@ -208,3 +214,7 @@ Set `PRODUCTS_URL` (default `http://localhost:3006`) and `PRODUCTS_TOKEN` (defau
 and `TRAINING_TOKEN` (default `training-development-token`). Tokens must match each
 service's reporting token and stay in server-side requests. Their SVG headings are
 embedded and served through the existing asset route.
+
+The regular extraction and structuralization commands process both HTML and
+GraphQL stage folders. Normalization applies to HTML; GraphQL extraction feeds
+structuralization directly. A retailer may have either source type or both.

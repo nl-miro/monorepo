@@ -1,6 +1,5 @@
 //! Shared v1 HTML and v2 GraphQL source dumping. JSON payloads are pretty-printed; HTML is written unchanged.
 
-use chrono::DateTime;
 use env::args;
 use env::var;
 use fs::create_dir_all;
@@ -11,7 +10,6 @@ use reqwest::retry::never;
 use retailer_data_extractor::pretty_json;
 use serde_json::Value;
 use serde_json::from_str;
-use serde_json::to_string as serde_json_to_string;
 use std::error::Error;
 use std::str::from_utf8;
 
@@ -78,12 +76,13 @@ enum Written {
 pub enum Version {
     V1,
     V2,
+    Both,
 }
 
 impl Version {
     fn name(self) -> &'static str {
         match self {
-            Self::V1 => "offer-details",
+            Self::V1 | Self::Both => "offer-details",
             Self::V2 => "offer-details-v2",
         }
     }
@@ -97,7 +96,10 @@ enum Location {
     },
     GraphQl {
         product_id: String,
-        fetched_at: String,
+        // Required so a listing without its acquisition time is rejected; the
+        // dumped raw artifact already carries the same time at its root.
+        #[allow(dead_code)]
+        acquired_at: String,
     },
 }
 
@@ -113,7 +115,7 @@ impl Location {
                 if id.len() > 200 {
                     return Err("product ID is too long for a file name".into());
                 }
-                Ok(("offer_details_v2", format!("{id}.json"), product_id))
+                Ok(("offer_details", format!("{id}.json"), product_id))
             }
         }
     }
@@ -159,31 +161,43 @@ pub async fn run(version: Version) -> Result<(), String> {
     let mut written = 0;
     let mut older = 0;
     let mut skipped = 0;
-    let mut offset = 0;
-    loop {
-        let page = fetch_page(&client, &endpoint, &token, offset).await?;
-        for source in &page {
-            if !retailers.is_empty()
-                && !retailers.contains(&source.retailer_code.to_ascii_lowercase())
-            {
-                continue;
-            }
-            match write_source(&data_dir, source, &mut written_urls, &objects).await {
-                Ok(Written::Newest(path)) => {
-                    println!("{}", path.display());
-                    written += 1;
+    let endpoints = match version {
+        Version::Both => vec![
+            endpoint,
+            format!(
+                "{}/api/development/offer-details-v2/sources",
+                base_url.trim_end_matches('/')
+            ),
+        ],
+        _ => vec![endpoint],
+    };
+    for endpoint in endpoints {
+        let mut offset = 0;
+        loop {
+            let page = fetch_page(&client, &endpoint, &token, offset).await?;
+            for source in &page {
+                if !retailers.is_empty()
+                    && !retailers.contains(&source.retailer_code.to_ascii_lowercase())
+                {
+                    continue;
                 }
-                Ok(Written::Older) => older += 1,
-                Err(error) => {
-                    eprintln!("skipped {}: {error}", source.id);
-                    skipped += 1;
+                match write_source(&data_dir, source, &mut written_urls, &objects).await {
+                    Ok(Written::Newest(path)) => {
+                        println!("{}", path.display());
+                        written += 1;
+                    }
+                    Ok(Written::Older) => older += 1,
+                    Err(error) => {
+                        eprintln!("skipped {}: {error}", source.id);
+                        skipped += 1;
+                    }
                 }
             }
+            if page.len() < PAGE_SIZE {
+                break;
+            }
+            offset += PAGE_SIZE;
         }
-        if page.len() < PAGE_SIZE {
-            break;
-        }
-        offset += PAGE_SIZE;
     }
 
     println!(
@@ -252,8 +266,12 @@ async fn write_source(
     check_path_segment("retailer code", &retailer)?;
 
     let (folder, name, identity) = source.location.destination()?;
+    let sources = match source.location {
+        Location::Html { .. } => "html-sources",
+        Location::GraphQl { .. } => "graphql-sources",
+    };
     let dir = context_directory(
-        data_dir.join(&retailer).join(folder).join("sources"),
+        data_dir.join(&retailer).join(folder).join(sources),
         source.context.as_ref(),
     )?;
     let path = dir.join(name);
@@ -280,30 +298,10 @@ async fn write_source(
         return Err("object storage record does not match its source reference".into());
     }
     create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let payload = source_payload(source, &record.payload)?;
-    write(&path, formatted_payload(payload.as_bytes()))
+    write(&path, formatted_payload(record.payload.as_bytes()))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     written_urls.insert(path.clone(), identity.to_owned());
     Ok(Written::Newest(path))
-}
-
-/// Carry event metadata into v2 dumps without rewriting source numeric values.
-fn source_payload(source: &Source, payload: &str) -> Result<String, String> {
-    let Location::GraphQl { fetched_at, .. } = &source.location else {
-        return Ok(payload.to_owned());
-    };
-    let fetched_at = fetched_at.as_str();
-    DateTime::parse_from_rfc3339(fetched_at).map_err(|e| format!("invalid fetched_at: {e}"))?;
-    let document: Value = from_str(payload).map_err(|e| e.to_string())?;
-    let object = document
-        .as_object()
-        .ok_or("source artifact must be an object")?;
-    if object.contains_key("acquired_at") {
-        return Err("source artifact already contains acquired_at".into());
-    }
-    let timestamp = serde_json_to_string(fetched_at).map_err(|e| e.to_string())?;
-    let separator = if object.is_empty() { "" } else { "," };
-    Ok(payload.replacen('{', &format!("{{\"acquired_at\":{timestamp}{separator}"), 1))
 }
 
 /// The decoded URL path with `/` replaced by `-`, as `export_offer_sources`
@@ -375,10 +373,10 @@ mod tests {
     }
 
     #[test]
-    fn graphql_sources_require_fetch_time() {
+    fn graphql_sources_require_acquisition_time() {
         for value in [
             serde_json_json!({"product_id": "gid://shopify/Product/123"}),
-            serde_json_json!({"product_id": "gid://shopify/Product/123", "fetched_at": null}),
+            serde_json_json!({"product_id": "gid://shopify/Product/123", "acquired_at": null}),
         ] {
             assert!(from_value::<Location>(value).is_err());
         }
@@ -388,12 +386,12 @@ mod tests {
     fn graphql_product_ids_have_safe_stable_json_names() {
         let source = Location::GraphQl {
             product_id: "gid://shopify/Product/123".into(),
-            fetched_at: "2026-11-10T00:00:00Z".into(),
+            acquired_at: "2026-11-10T00:00:00Z".into(),
         };
         assert_eq!(
             source.destination().unwrap(),
             (
-                "offer_details_v2",
+                "offer_details",
                 "123.json".into(),
                 "gid://shopify/Product/123"
             )
@@ -409,7 +407,7 @@ mod tests {
             assert!(
                 Location::GraphQl {
                     product_id: id.into(),
-                    fetched_at: "2026-11-10T00:00:00Z".into()
+                    acquired_at: "2026-11-10T00:00:00Z".into()
                 }
                 .destination()
                 .is_err()

@@ -1,6 +1,6 @@
 //! Extracts each offer page `dump-offer-details-v2` wrote to
-//! `<data_dir>/<retailer>/offer_details_v2/sources/<page>.json` with its
-//! retailer's raw-to-extracted conversion, into `offer_details_v2/extracted/<page>.json`.
+//! `<data_dir>/<retailer>/offer_details/graphql-sources/<page>.json` with its
+//! retailer's raw-to-extracted conversion, into `offer_details/graphql-extracted/<page>.json`.
 //!
 //! Usage: `extract-offer-details-v2 <data_dir> [retailer ...]`, where each
 //! retailer is a folder name such as `ankerau`. With none given, every retailer
@@ -10,15 +10,16 @@ use offer_details::main as offer_details_main;
 
 use development::offer_details::{self, Stage};
 use retailer_data_extractor::extract_v2_for;
+use retailer_sauce::error::Chain;
 use shared::retailer::RetailerCode;
 
 fn main() {
     offer_details_main(&Stage {
         name: "extract-offer-details-v2",
-        directory: "offer_details_v2",
-        input: "sources",
+        directory: "offer_details",
+        input: "graphql-sources",
         input_extension: "json",
-        output: "extracted",
+        output: "graphql-extracted",
         process: extract,
     });
 }
@@ -26,5 +27,5 @@ fn main() {
 fn extract(code: RetailerCode, json: &str) -> Result<Option<String>, String> {
     extract_v2_for(code, json)
         .map(Some)
-        .map_err(|e| format!("extract: {e}"))
+        .map_err(|e| format!("extract: {}", Chain(&e)))
 }

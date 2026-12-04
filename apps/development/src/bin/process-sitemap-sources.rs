@@ -15,18 +15,16 @@ use fs::read_dir;
 use fs::read_to_string;
 use fs::write;
 use process::exit;
-use retailer_data_extractor::sitemap_config_for;
-use retailer_data_extractor::sitemap_greylisted_for;
 use serde_json::to_string_pretty;
 
+use retailer_data_extractor::load_retailer_config;
+use shared::retailer::RetailerCode;
+use sitemap::{RawSitemapDocument, SitemapDocument, build_tree_with, file_name};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
-
-use shared::retailer::RetailerCode;
-use sitemap::{RawSitemapDocument, SitemapDocument, build_tree_with, file_name};
 
 fn main() {
     if let Err(error) = run() {
@@ -61,7 +59,7 @@ fn run() -> Result<(), String> {
         let processed_dir = retailer_dir.join("sitemaps").join("processed");
         for retrieval_dir in subfolders(&sources_dir)? {
             let retrieval_id = folder_name(&retrieval_dir);
-            let greylisted = |url: &str| sitemap_greylisted(&name, url);
+            let greylisted = |url: &str| should_process_sitemap(&name, url);
             match process_retrieval(&retrieval_dir, &root_urls, greylisted) {
                 Ok(retrieval) => {
                     let path = processed_dir.join(format!("{retrieval_id}.json"));
@@ -88,18 +86,19 @@ fn run() -> Result<(), String> {
 /// `ugreeneu`.
 fn root_sitemaps(name: &str) -> Result<Vec<String>, String> {
     let retailer = RetailerCode::try_from(name).map_err(|e| e.to_string())?;
-    sitemap_config_for(&retailer)
-        .map(|config| config.sitemap_url)
-        .ok_or_else(|| "the retailer has no sitemap configuration".to_string())
+    load_retailer_config(retailer)
+        .map(|config| config.sitemap_url())
+        .or_else(|_| Err("the retailer has no sitemap configuration".to_string()))
 }
 
 /// Whether the retailer whose data folder is `name` downloads the child sitemap
 /// at `url`. Its crawl never fetched one it doesn't, so the tree leaves it out.
-fn sitemap_greylisted(name: &str, url: &str) -> bool {
-    RetailerCode::try_from(name)
-        .ok()
-        .and_then(|retailer| sitemap_greylisted_for(retailer, url))
-        .unwrap_or(true)
+fn should_process_sitemap(name: &str, url: &str) -> bool {
+    let rc = RetailerCode::try_from(name).unwrap();
+
+    let cfg = load_retailer_config(rc).unwrap();
+
+    cfg.should_process_sitemap(url)
 }
 
 /// One retrieval's tree, and what went wrong building it.

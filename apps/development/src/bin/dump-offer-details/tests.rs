@@ -125,8 +125,41 @@ async fn downloads_metadata_then_payload_and_skips_older_copies() {
             .unwrap(),
         Written::Older
     ));
-    assert!(path.ends_with("ankerau/offer_details/sources/au-products-a1256.html"));
+    assert!(path.ends_with("ankerau/offer_details/html-sources/au-products-a1256.html"));
     assert_eq!(read_to_string(path).unwrap(), BODY);
+    remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn html_locales_have_independent_files_for_the_same_url() {
+    let dir = temp_dir().join(format!("dump-html-locales-{}", process_id()));
+    let mut written = HashMap::new();
+    for language in ["EN", "FR"] {
+        let mut source = source();
+        source.context = Some(Context {
+            country: "CA".into(),
+            language: language.into(),
+        });
+        let (storage, handle) = fixture(
+            &format!("/api/buckets/{BUCKET}/records/{OBJECT_ID}"),
+            "storage-token",
+            200,
+            record().to_string(),
+        );
+        let objects = ObjectStorage::new(&storage, "storage-token", Transport::Rest).unwrap();
+        let Written::Newest(path) = write_source(&dir, &source, &mut written, &objects)
+            .await
+            .unwrap()
+        else {
+            panic!("each locale must be written");
+        };
+        handle.join().unwrap();
+        assert!(path.ends_with(format!(
+            "ankerau/offer_details/html-sources/CA-{language}/au-products-a1256.html"
+        )));
+        assert_eq!(read_to_string(path).unwrap(), BODY);
+    }
+    assert_eq!(written.len(), 2);
     remove_dir_all(dir).unwrap();
 }
 
@@ -170,10 +203,10 @@ async fn failed_or_mismatched_objects_do_not_write_files() {
 
 #[tokio::test]
 async fn dumps_graphql_v2_pretty_printed_and_skips_older_product_copies() {
-    let body = "{\n  \"schema_version\":1, \"product\":{\"id\":\"gid://shopify/Product/123\",\"title\":\"ž 🔎\"}, \"pages\":[]\n}";
+    let body = "{\"acquired_at\":\"2026-11-10T00:00:00Z\",\n  \"schema_version\":1, \"product\":{\"id\":\"gid://shopify/Product/123\",\"title\":\"ž 🔎\"}, \"pages\":[]\n}";
     let (sourcing, sourcing_thread) = fixture(
         "/api/development/offer-details-v2/sources?limit=200&offset=0", "sourcing-token", 200,
-        json!({"sources":[{"id":"event-id","run_id":"run-id","product_id":"gid://shopify/Product/123", "retailer_code":"AnkerCa", "fetched_at":"2026-11-10T00:00:00Z", "storage":{
+        json!({"sources":[{"id":"event-id","run_id":"run-id","product_id":"gid://shopify/Product/123", "retailer_code":"AnkerCa", "acquired_at":"2026-11-10T00:00:00Z", "storage":{
             "object_storage_id":OBJECT_ID,"external_id":EXTERNAL_ID,"content_size":body.len()
         }}]}).to_string(),
     );
@@ -204,7 +237,7 @@ async fn dumps_graphql_v2_pretty_printed_and_skips_older_product_copies() {
         panic!("not written")
     };
     storage_thread.join().unwrap();
-    assert!(path.ends_with("ankerca/offer_details_v2/sources/123.json"));
+    assert!(path.ends_with("ankerca/offer_details/graphql-sources/123.json"));
     let dumped: Value = from_str(&read_to_string(&path).unwrap()).unwrap();
     assert_eq!(dumped["acquired_at"], "2026-11-10T00:00:00Z");
     assert_eq!(
@@ -213,10 +246,7 @@ async fn dumps_graphql_v2_pretty_printed_and_skips_older_product_copies() {
     );
     assert_eq!(
         read_to_string(&path).unwrap(),
-        format!(
-            "{}\n",
-            pretty_json(&source_payload(&pages[0], body).unwrap())
-        )
+        format!("{}\n", pretty_json(body))
     );
     assert!(matches!(
         write_source(&dir, &pages[0], &mut written, &objects)

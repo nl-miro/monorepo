@@ -12,16 +12,14 @@ use fs::read_dir;
 use fs::read_to_string;
 use fs::write;
 use process::exit;
-use retailer_data_extractor::classify_link_for;
 use serde_json::from_str;
 use serde_json::to_string_pretty;
 
-use std::path::{Path, PathBuf};
-use std::{env, fs, process};
-
-use shared::link::LinkKind;
+use retailer_data_extractor::load_retailer_config;
 use shared::retailer::RetailerCode;
 use sitemap::{GroupedLinks, SitemapDocument, SitemapUrl};
+use std::path::{Path, PathBuf};
+use std::{env, fs, process};
 
 fn main() {
     if let Err(error) = run() {
@@ -82,9 +80,10 @@ fn run() -> Result<(), String> {
 /// Sorts the tree's URLs by kind with the retailer's link rules, the way
 /// `retailer_sourcing` does.
 fn consolidate(retailer: RetailerCode, document: &SitemapDocument) -> GroupedLinks {
+    let cfg = load_retailer_config(retailer).unwrap();
+
     GroupedLinks::from_document(document, |url: &SitemapUrl| {
-        classify_link_for(retailer, &url.location, &url.source, url.images.len())
-            .unwrap_or(LinkKind::Unknown)
+        cfg.classify(&url.location, &url.source, url.images.len())
     })
 }
 
@@ -150,6 +149,7 @@ mod tests {
     use fs::write as fs_write;
     use process::id as process_id;
     use serde_json::to_string as serde_json_to_string;
+    use shared::link::LinkKind;
 
     use super::*;
 

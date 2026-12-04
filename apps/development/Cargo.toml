@@ -11,10 +11,11 @@ percent-encoding = "2.3.2"
 poem.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 retailer_data_extractor = { path = "../../lib/retailer_data_extractor" }
+retailer_sauce.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shared.workspace = true
-sitemap = { version = "0.1.0", registry = "bodul" }
+sitemap = { version = "0.2.0", registry = "bodul" }
 tokio.workspace = true
 
 [dev-dependencies]

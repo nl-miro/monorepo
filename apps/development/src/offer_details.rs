@@ -59,7 +59,12 @@ pub struct Stage {
 /// retailer with input when none are named, and exits with status 1 when any
 /// page failed or 2 when the stage could not run at all.
 pub fn main(stage: &Stage) {
-    match run(stage) {
+    main_stages(&[stage]);
+}
+
+/// Runs each available source type, retaining failures across stages.
+pub fn main_stages(stages: &[&Stage]) {
+    match run(stages) {
         Ok(true) => {}
         Ok(false) => exit(1),
         Err(error) => {
@@ -69,25 +74,45 @@ pub fn main(stage: &Stage) {
     }
 }
 
-/// Returns whether every page of every retailer passed.
-fn run(stage: &Stage) -> Result<bool, String> {
+fn run(stages: &[&Stage]) -> Result<bool, String> {
     let mut args = env_args().skip(1);
     let data_dir = PathBuf::from(
         args.next()
-            .ok_or_else(|| format!("usage: {} <data_dir> [retailer ...]", stage.name))?,
+            .ok_or_else(|| format!("usage: {} <data_dir> [retailer ...]", stages[0].name))?,
     );
     let wanted: Vec<String> = args.collect();
-
-    let retailers = retailers(stage, &data_dir, &wanted)?;
-    if retailers.is_empty() {
+    let mut selections = Vec::new();
+    for stage in stages {
+        let available = retailers(stage, &data_dir, &[])?;
+        let selected: Vec<_> = available
+            .into_iter()
+            .filter(|(name, _, _)| wanted.is_empty() || wanted.contains(name))
+            .collect();
+        selections.push((*stage, selected));
+    }
+    for name in &wanted {
+        if !selections
+            .iter()
+            .any(|(_, entries)| entries.iter().any(|(entry, _, _)| entry == name))
+        {
+            return Err(format!("{name}: no input folder for {}", stages[0].name));
+        }
+    }
+    if selections.iter().all(|(_, entries)| entries.is_empty()) {
         return Err(format!(
-            "no {}/{} folders in {}",
-            stage.directory,
-            stage.input,
+            "no input folders for {} in {}",
+            stages[0].name,
             data_dir.display()
         ));
     }
+    let mut all_ok = true;
+    for (stage, retailers) in selections {
+        all_ok &= process_selected(stage, &retailers);
+    }
+    Ok(all_ok)
+}
 
+fn process_selected(stage: &Stage, retailers: &[(String, RetailerCode, PathBuf)]) -> bool {
     let reports: Vec<Report> = thread_scope(|scope| {
         let handles: Vec<_> = retailers
             .iter()
@@ -109,7 +134,7 @@ fn run(stage: &Stage) -> Result<bool, String> {
         report.print(stage);
         all_ok &= report.errors.is_empty();
     }
-    Ok(all_ok)
+    all_ok
 }
 
 /// The retailer folders to process, with their codes and `offer_details`
@@ -340,13 +365,13 @@ mod tests {
     #[test]
     fn preserves_market_directories_and_removes_only_failed_market_output() {
         let root = temp_dir("markets");
-        let dir = root.join("ankerau/offer_details_v2");
+        let dir = root.join("ankerau/offer_details");
         for market in ["AU-EN", "CA-FR"] {
             fs_create_dir_all(dir.join("in").join(market)).unwrap();
             fs_write(dir.join("in").join(market).join("123.txt"), "{}").unwrap();
         }
         let stage = Stage {
-            directory: "offer_details_v2",
+            directory: "offer_details",
             ..ECHO
         };
         assert_eq!(retailers(&stage, &root, &[]).unwrap().len(), 1);

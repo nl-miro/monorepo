@@ -16,7 +16,7 @@ dump-sitemap-sources:
 # Writes to DATA_DIR/<retailer>/offer_details/sources. Set RETAILER_SOURCING_URL as above.
 # Set OBJECT_STORAGE_URL and optionally OBJECT_STORAGE_TOKEN for the payloads.
 dump-offer-details:
-	cargo run --release --bin dump-offer-details -- $(DATA_DIR)
+	cargo run --release --bin dump-offer-details -- $(DATA_DIR) $(RETAILERS)
 
 # Each runs one stage over DATA_DIR/<retailer>/offer_details: sources/*.html are
 # extracted into extracted/, those normalized into normalized/, and those
@@ -41,12 +41,3 @@ process-sitemap-sources:
 # of page and writes them to DATA_DIR/<retailer>/sitemaps/consolidate/<retrieval id>.json.
 consolidate-sitemap-sources:
 	cargo run --release --bin consolidate-sitemap-sources -- $(DATA_DIR)
-
-.PHONY: dump-offer-details-v2
-# Download complete GraphQL artifacts into offer_details_v2/sources.
-dump-offer-details-v2:
-	cargo run --release --bin dump-offer-details-v2 -- $(DATA_DIR) $(RETAILERS)
-
-.PHONY: extract-offer-details-v2
-extract-offer-details-v2:
-	cargo run --release --bin extract-offer-details-v2 -- $(DATA_DIR) $(RETAILERS)
