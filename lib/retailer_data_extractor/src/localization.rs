@@ -1,4 +1,5 @@
 //! Evidence is captured separately after retailer islands, then carried through the facade.
+use crate::{Document, ExtractorError};
 use retailer_sauce::prelude::RegionCode;
 use retailer_sauce::prelude::SourceLocale;
 use serde_json::from_str;
@@ -411,32 +412,34 @@ fn literal(input: &str) -> Option<(String, usize)> {
     Some((text.into(), end + 1))
 }
 
-pub fn split(json: &str) -> Result<(String, Option<Evidence>), String> {
-    let mut value: Value = from_str(json).map_err(|error| error.to_string())?;
+pub fn split(json: &str) -> Result<(String, Option<Evidence>), ExtractorError> {
+    let mut value: Value = from_str(json).map_err(ExtractorError::decode(Document::StageInput))?;
     let evidence = value
         .as_object_mut()
         .and_then(|object| object.remove(KEY))
         .map(from_value)
         .transpose()
-        .map_err(|error| error.to_string())?;
+        .map_err(ExtractorError::decode(Document::LocalizationEvidence))?;
     Ok((value.to_string(), evidence))
 }
 pub fn attach(
     json: &mut Option<String>,
     evidence: Option<Evidence>,
     variations: bool,
-) -> Result<(), String> {
+) -> Result<(), ExtractorError> {
     if let (Some(json), Some(evidence)) = (json, evidence) {
-        let mut value: Value = from_str(json).map_err(|error| error.to_string())?;
+        let mut value: Value =
+            from_str(json).map_err(ExtractorError::decode(Document::StageOutput))?;
         if variations
             && let Some(variants) = value.get_mut("variations").and_then(Value::as_array_mut)
         {
             for variant in variants {
-                variant["localization"] =
-                    to_value(&evidence.selected).map_err(|error| error.to_string())?;
+                variant["localization"] = to_value(&evidence.selected)
+                    .map_err(ExtractorError::encode(Document::LocalizationEvidence))?;
             }
         }
-        value[KEY] = to_value(evidence).map_err(|error| error.to_string())?;
+        value[KEY] =
+            to_value(evidence).map_err(ExtractorError::encode(Document::LocalizationEvidence))?;
         *json = value.to_string();
     }
     Ok(())

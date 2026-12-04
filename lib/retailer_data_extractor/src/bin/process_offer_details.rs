@@ -33,6 +33,7 @@ use retailer_data_extractor::{
     extract_offer_details_for, normalize_offer_details_for, pretty_json,
     structuralize_offer_details_for,
 };
+use retailer_sauce::error::Chain;
 use shared::prelude::RetailerCode;
 
 const STAGES: [&str; 3] = ["extracted", "normalized", "structurized"];
@@ -236,15 +237,15 @@ fn process_page(code: RetailerCode, dir: &Path, source: &Path, stem: &str) -> Wr
     let error = (|| {
         let html = read_to_string(source).map_err(|e| format!("read: {e}"))?;
 
-        let extracted =
-            extract_offer_details_for(code, &html).map_err(|e| format!("extract: {e}"))?;
+        let extracted = extract_offer_details_for(code, &html)
+            .map_err(|e| format!("extract: {}", Chain(&e)))?;
         write_pretty(&dir.join("extracted"), stem, &extracted)?;
         stages += 1;
 
         let Some(normalized) = normalize_offer_details_for(code, &extracted) else {
             return Ok(());
         };
-        let normalized = normalized.map_err(|e| format!("normalize: {e}"))?;
+        let normalized = normalized.map_err(|e| format!("normalize: {}", Chain(&e)))?;
         let Some(normalized) = normalized.document_json else {
             return Ok(());
         };
@@ -254,7 +255,7 @@ fn process_page(code: RetailerCode, dir: &Path, source: &Path, stem: &str) -> Wr
         let Some(structuralized) = structuralize_offer_details_for(code, &normalized) else {
             return Ok(());
         };
-        let structuralized = structuralized.map_err(|e| format!("structuralize: {e}"))?;
+        let structuralized = structuralized.map_err(|e| format!("structuralize: {}", Chain(&e)))?;
         let Some(structuralized) = structuralized.document_json else {
             return Ok(());
         };

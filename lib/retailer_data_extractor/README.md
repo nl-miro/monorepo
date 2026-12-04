@@ -8,9 +8,14 @@ in `retailers_anker::extracted`. It preserves every modeled raw field using the
 AU/CA-style grouping. Minisforum and Ugreen continue typed raw v2 parsing.
 Localization and JSON pretty printing remain available.
 
-The five Nordic Anker country codes route their legacy downloads and processing
-through `retailers_anker::prelude::legacy_offer_source_for`. The historical
-`ankernordicscom` code still deserializes, but has no extraction or sitemap
+`extract_v2_for(code, json)` turns a raw v2 artifact into the retailer's
+extracted model. `structuralize_v2_for(code, json)` turns that extracted model
+into the shared `retailer_sauce::shopify::structuralized::ShopifyDocument`
+through the family crate's `structuralize_offer_details_v2_for`.
+
+Nordic Anker country codes have no legacy download path: Sweden downloads its
+product page and uses the regular HTML registry pipeline, and every Nordic code
+keeps shared GraphQL v2 support. The historical `ankernordicscom` code still deserializes, but has no extraction or sitemap
 integration. Download requests and validation fail explicitly for that code,
 including queued work; there is no fallback HTTP request or country remapping.
 See [ADR 86](../../docs/adr/0086-country-owned-legacy-anker-integrations.md).
@@ -23,3 +28,8 @@ tests compare every record with `docs/retailer.md`.
 Run `make fmt` and `make ci` here to verify the facade.
 
 See the [Anker README](../retailers_anker/README.md#shared-complete-extracted-model) for the output contract and validation.
+
+HTML context support is exposed through `html_context`. Request intent remains
+separate from observed market evidence; incomplete evidence returns `None` and
+contradictions return a typed error. HTML adapters currently select existing
+localized storefront URLs, without adding cookies or generic market parameters.

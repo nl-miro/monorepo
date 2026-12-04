@@ -1,5 +1,4 @@
-use crate::get_storefront_config;
-
+use crate::load_retailer_config;
 use shared::prelude::RetailerCode;
 
 /// A step in the initial offer fill process.
@@ -18,9 +17,10 @@ pub struct InitialFillProcess {
 
 /// Derive steps from the connected integration; unsupported retailers have no steps.
 pub fn initial_fill_process(retailer_code: RetailerCode) -> InitialFillProcess {
-    let Some(config) = get_storefront_config(retailer_code) else {
+    let Ok(config) = load_retailer_config(retailer_code) else {
         return InitialFillProcess { steps: Vec::new() };
     };
+
     let mut steps = Vec::new();
     if config.attempts_token() {
         steps.push(Step::AcquireStorefrontToken);
