@@ -159,3 +159,5 @@ Decision, Consequences) and give it the next number.
 - [92: Retailer pipeline types belong to retailer_sauce](0092-retailer-pipeline-type-ownership.md)
 
 - [93: Requested and observed context for HTML offers](0093-html-offer-context.md)
+
+- [94: Storefront token acquisition through Octopus](0094-token-acquisition-through-octopus.md)
