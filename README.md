@@ -22,6 +22,7 @@ top-level folder is its own Cargo workspace, with its own `Cargo.lock`.
 | `shared`                  | Shared retailer/link types, liveness, and image URL validation    |
 | `object_storage_client`   | Async object storage client using REST or GraphQL                       |
 | `inbox_client`            | Blocking HTTP client for a durable inbox, used by HTTP outbox delivery  |
+| `octopus_client`          | Blocking HTTP client for fetching pages through Octopus's proxies       |
 | `money`                   | Money handling                                                          |
 | `everyday`                | Common business, date/time, country, and geographic value types         |
 | `everyday_infra`          | Serialization and chrono adapters for everyday value types              |

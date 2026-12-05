@@ -1,0 +1,16 @@
+[package]
+name = "octopus_client"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+thiserror.workspace = true
+tokio = { version = "1.53.2", features = ["rt", "time"] }
+url.workspace = true
+uuid = "1"
+
+[dev-dependencies]
+axum = "0.8.9"
+tokio = { version = "1.53.2", features = ["macros", "net", "rt-multi-thread"] }

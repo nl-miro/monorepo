@@ -7,6 +7,7 @@ members = [
     "testimony",
     "testimony_infra",
     "inbox_client",
+    "octopus_client",
 ]
 
 [workspace.dependencies]
