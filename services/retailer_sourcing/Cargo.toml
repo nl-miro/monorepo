@@ -20,6 +20,7 @@ inbox_client.workspace = true
 kernel.workspace = true
 money.workspace = true
 object_storage_client = { path = "../../lib/object_storage_client" }
+octopus_client = { path = "../../lib/octopus_client" }
 outbox = { workspace = true, features = ["axum-openapi"] }
 percent-encoding = "2.3.2"
 reqwest = { version = "0.13.4", features = ["blocking"] }

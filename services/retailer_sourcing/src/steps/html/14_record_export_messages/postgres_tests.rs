@@ -26,6 +26,7 @@ use super::listener::{Listener, ListenerError, StoreError};
 use super::store::PgStore;
 use crate::platform::Platform;
 use crate::platform::bus::{Bus, Event, EventContext, Listen};
+use crate::platform::octopus::OctopusHttp;
 use crate::platform::outbox::{self, OutgoingMessage, RecordError};
 use crate::platform::state::AppState;
 use crate::platform::test_db::{Database, json_query};
@@ -125,7 +126,12 @@ fn app(db: &Database, server: &Server) -> Router {
         graphql_http: Default::default(),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
-        token_http: Default::default(),
+        token_http: OctopusHttp::new(
+            "http://127.0.0.1:9",
+            "unused-test-token",
+            server.runtime.handle().clone(),
+        )
+        .unwrap(),
 
         object_storage: server.client(),
     };

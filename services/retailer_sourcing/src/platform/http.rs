@@ -329,9 +329,6 @@ const SITEMAP_PROXIES: &[&str] = &[
     "http://pkbnhcwu:ijuqjdiieo20@104.239.107.47:5699",
     "http://pkbnhcwu:ijuqjdiieo20@23.27.208.120:5830",
 ];
-const TOKEN_ACQUISITION_PROXIES: &[&str] = &[
-    "http://pkbnhcwu-rotate:ijuqjdiieo20@p.webshare.io:80",
-];
 
 impl OfferClient {
     pub fn configured_offer_details() -> Result<Self, StdIoError> {
@@ -362,9 +359,6 @@ impl OfferClient {
     }
     pub fn configured_sitemaps() -> Result<Self, StdIoError> {
         Self::configured_pool("sitemap", SITEMAP_PROXIES)
-    }
-    pub fn configured_token_acquisition() -> Result<Self, StdIoError> {
-        Self::configured_pool("token_acquisition", TOKEN_ACQUISITION_PROXIES)
     }
     fn configured_pool(pool: &'static str, urls: &[&str]) -> Result<Self, StdIoError> {
         let invalid = || {

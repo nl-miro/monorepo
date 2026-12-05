@@ -2282,6 +2282,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "octopus_client"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "offers"
 version = "0.1.0"
 dependencies = [
@@ -3273,6 +3285,7 @@ dependencies = [
  "mulac-kernel",
  "mulac-outbox",
  "object_storage_client",
+ "octopus_client",
  "percent-encoding",
  "reqwest",
  "retailer_data_extractor",

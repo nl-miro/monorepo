@@ -161,6 +161,19 @@ timeout, and no automatic retries or redirects. Start an object storage service
 that allows the seven existing pipeline buckets and `offer_export`. Without
 `DATABASE_URL`, the HTTP-only mode needs no object storage configuration.
 
+`OCTOPUS_URL` and `OCTOPUS_TOKEN` are also required with `DATABASE_URL` and are
+checked at the same point. `AcquireStorefrontToken` fetches the storefront page
+and its script assets through Octopus's `GET /v1/page` using
+[`octopus_client`](../../lib/octopus_client/README.md), instead of rotating
+through hardcoded proxies. The URL is an origin without a path, for example
+`http://127.0.0.1:3010` from a host running Octopus locally. Requests use a
+120-second timeout, no client retries and no redirect following. Only an `ok`
+reply counts as a page. Every other result fails the command with its Octopus
+request ID, result, attempt count, status and `Retry-After`, and normal queue
+retries apply. The Octopus operator must approve each storefront origin and the
+script origins that discovery reads (`https://cdn.shopify.com` and the Anker
+asset origins). See [ADR 94](../../docs/adr/0094-token-acquisition-through-octopus.md).
+
 ### HTTP outbox delivery
 
 Set `OFFERS_URL` to an HTTP(S) origin, for example `http://127.0.0.1:3001`,
@@ -1098,7 +1111,7 @@ Korea. For a single store, use **Start Anker initial offer fill** and set
 make fmt
 make ci
 make test-postgres  # DATABASE_URL_TEST; isolated schemas and local storage fixtures
-make test-initial-fill-live  # reachable Shopify and OBJECT_STORAGE_URL/TOKEN
+make test-initial-fill-live  # reachable Shopify, OBJECT_STORAGE_URL/TOKEN and OCTOPUS_URL/TOKEN
 PORT=3002 make serve
 curl http://localhost:3002/api/health
 ```

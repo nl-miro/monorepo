@@ -294,6 +294,7 @@ fn postgres_manual_queue_batches_prepare_export_without_downstream_services() {
     use crate::platform::{
         Platform,
         bus::{Bus, Command, Handle},
+        octopus::OctopusHttp,
         state::AppState,
     };
     use crate::steps::html::_10_structuralize_offer::prelude::HtmlOfferDetailsStructuralized;
@@ -327,7 +328,12 @@ fn postgres_manual_queue_batches_prepare_export_without_downstream_services() {
         graphql_http: Default::default(),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
-        token_http: Default::default(),
+        token_http: OctopusHttp::new(
+            "http://127.0.0.1:9",
+            "unused-test-token",
+            server.runtime.handle().clone(),
+        )
+        .unwrap(),
 
         object_storage: server.client(),
     };

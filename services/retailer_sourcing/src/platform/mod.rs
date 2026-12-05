@@ -7,6 +7,7 @@ pub mod bus_api;
 pub mod db;
 pub mod http;
 pub mod logging;
+pub mod octopus;
 pub mod offers_publisher;
 pub mod outbox;
 pub mod state;
@@ -15,6 +16,7 @@ use db::DbPool;
 use db::connect as db_connect;
 use http::OfferClient;
 use object_storage::ObjectStorage;
+use octopus::OctopusHttp;
 
 pub use retailer_sourcing::object_storage;
 #[cfg(test)]
@@ -31,7 +33,7 @@ pub struct Platform {
     pub graphql_http: OfferClient,
     pub offer_details_http: OfferClient,
     pub sitemap_http: OfferClient,
-    pub token_http: OfferClient,
+    pub token_http: OctopusHttp,
 
     pub object_storage: ObjectStorage,
 }
@@ -45,7 +47,7 @@ impl Platform {
         graphql_http: OfferClient,
         offer_details_http: OfferClient,
         sitemap_http: OfferClient,
-        token_http: OfferClient,
+        token_http: OctopusHttp,
     ) -> Result<Self, DbError> {
         let platform = Self {
             db: db_connect(database_url)?,

@@ -3,6 +3,7 @@ use super::_02_acquire_storefront_token::AcquireStorefrontToken;
 use super::_02_acquire_storefront_token::Handler as AcquireStorefrontTokenHandler;
 use super::{_04_product_catalog_ids as catalog, _06_offer_details as details};
 use crate::platform::object_storage::OfferStorageMetadata;
+use crate::platform::octopus::OctopusHttp;
 use crate::platform::{bus::Handle, http, object_storage::ObjectStorage};
 use catalog::FetchOfferCatalogIdentifiers;
 use catalog::Handler as CatalogHandler;
@@ -21,19 +22,19 @@ use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 #[test]
-#[ignore = "requires live network and OBJECT_STORAGE_URL/TOKEN; run make test-initial-fill-live"]
+#[ignore = "requires live network, OBJECT_STORAGE_URL/TOKEN and OCTOPUS_URL/TOKEN; run make test-initial-fill-live"]
 fn anker_au_token_catalog_and_one_complete_offer() {
     run(RetailerCode::AnkerAu);
 }
 
 #[test]
-#[ignore = "requires live network and OBJECT_STORAGE_URL/TOKEN; run make test-initial-fill-live"]
+#[ignore = "requires live network, OBJECT_STORAGE_URL/TOKEN and OCTOPUS_URL/TOKEN; run make test-initial-fill-live"]
 fn anker_ca_english_token_catalog_and_one_complete_offer() {
     run(RetailerCode::AnkerCa);
 }
 
 #[test]
-#[ignore = "requires live network and OBJECT_STORAGE_URL/TOKEN; run make test-initial-fill-live"]
+#[ignore = "requires live network, OBJECT_STORAGE_URL/TOKEN and OCTOPUS_URL/TOKEN; run make test-initial-fill-live"]
 fn remaining_anker_markets_catalog_and_one_complete_offer() {
     for rc in RetailerCode::ALL {
         if !matches!(rc, RetailerCode::AnkerAu | RetailerCode::AnkerCa)
@@ -55,7 +56,7 @@ fn run(rc: RetailerCode) {
     let config = load_retailer_config(rc).unwrap();
     let command = if config.requires_token() {
         let event = AcquireStorefrontTokenHandler {
-            fetcher: OfferClient::configured_token_acquisition().unwrap(),
+            fetcher: OctopusHttp::from_env(runtime.handle().clone()).unwrap(),
         }
         .handle(AcquireStorefrontToken {
             rc,

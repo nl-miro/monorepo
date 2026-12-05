@@ -5,6 +5,7 @@ use super::graphql::_06_offer_details::{OfferDetailsRetrievedUsingGraphQl, Sourc
 use super::graphql::_10_structuralize_offer_details::GraphQlOfferDetailsStructuralized;
 use crate::app;
 use crate::platform::Platform;
+use crate::platform::octopus::OctopusHttp;
 use crate::platform::{
     bus::{Bus, Event},
     state::AppState,
@@ -293,7 +294,12 @@ fn initial_fill_saga_app(db: &Database, server: &Server) -> Router {
         graphql_http: Default::default(),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
-        token_http: Default::default(),
+        token_http: OctopusHttp::new(
+            "http://127.0.0.1:9",
+            "unused-test-token",
+            server.runtime.handle().clone(),
+        )
+        .unwrap(),
 
         object_storage: server.client(),
     };

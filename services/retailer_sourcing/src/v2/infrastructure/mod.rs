@@ -7,4 +7,5 @@ pub mod prelude;
 
 mod storefront_token;
 
+mod octopus_http;
 mod offer_http;
