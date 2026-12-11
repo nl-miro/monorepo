@@ -1958,9 +1958,9 @@ dependencies = [
 
 [[package]]
 name = "retailer_sauce"
-version = "0.7.0"
+version = "0.7.2"
 source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "950df2974dc49f7efaca9a1f469e967f3d5236d88fdd30e58e431158ceeb15e9"
+checksum = "e5f51d760f499d5aeb403847033b7e2d352c324ce5b3c247e96364bf299ef7cb"
 dependencies = [
  "chrono",
  "everyday",
@@ -1978,9 +1978,9 @@ dependencies = [
 
 [[package]]
 name = "retailers_anker"
-version = "0.8.4"
+version = "0.8.5"
 source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "bccf55bce676bc23eaf28b755a167dbd7b0afef8c5c94510b51742bece2f2275"
+checksum = "dd3ce60e2f7b09157883badc9dac965e368489026a8cbe43bd1bc61e5931512d"
 dependencies = [
  "chrono",
  "graphql_client",
@@ -1997,9 +1997,9 @@ dependencies = [
 
 [[package]]
 name = "retailers_minisforum"
-version = "0.7.2"
+version = "0.7.3"
 source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "c141c09179611d357bea9704e70edb64ced770bbcaac151a3139530b09a9d1e8"
+checksum = "2b54933acdf3b6f231a097622db63a1a699d1ab46fd4894db14847cc895a584b"
 dependencies = [
  "graphql_client",
  "html-extractor",
@@ -2015,9 +2015,9 @@ dependencies = [
 
 [[package]]
 name = "retailers_ugreen"
-version = "0.6.2"
+version = "0.6.3"
 source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "bb66eb0d6957d770580ff84b44d18677624b4f99d860035dca1282493db15f12"
+checksum = "0c0954f85f576e04e02387363c0b0658062a1c8e54859a1df00390a34fa71a31"
 dependencies = [
  "graphql_client",
  "html-extractor",
