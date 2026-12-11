@@ -1,14 +1,11 @@
 # TODO
 
-[x] rename MegaDeluluConfig to ??
-[x] rename load_retailer_config to ??
-[ ] add marking to payload so we know who when and so on ... `ankerau_html_v1` or `ugreeneu_graphql_v1`.. same thing for sitemaps 'minisforumcom_sitemp_v1`
-[ ] fix error issues in order to allow nice conversions
+[ ] do we really need to send multiple grpahql requests for additional data instead of just grabbing it at once?
 
 
 ## BACKLOG
 
-- refactor fetching offer details to use same command/event (retailer_sourcing)
+
 
 
 
