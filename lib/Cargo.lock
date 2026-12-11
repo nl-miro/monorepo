@@ -1316,8 +1316,11 @@ name = "octopus_client"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "chrono",
  "reqwest",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "url",

@@ -4,8 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+base64 = "0.23.1"
 chrono.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "1.53.2", features = ["rt", "time"] }
 url.workspace = true
