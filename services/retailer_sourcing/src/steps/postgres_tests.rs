@@ -5,6 +5,7 @@ use super::graphql::_06_offer_details::{OfferDetailsRetrievedUsingGraphQl, Sourc
 use super::graphql::_10_structuralize_offer_details::GraphQlOfferDetailsStructuralized;
 use crate::app;
 use crate::platform::Platform;
+use crate::platform::octopus::GraphqlHttp;
 use crate::platform::octopus::OctopusHttp;
 use crate::platform::{
     bus::{Bus, Event},
@@ -291,7 +292,14 @@ fn postgres_shopify_offer_details_reach_the_outbox_once_on_replay() {
 fn initial_fill_saga_app(db: &Database, server: &Server) -> Router {
     let platform = Platform {
         db: db.pool.clone(),
-        graphql_http: Default::default(),
+        graphql_http: GraphqlHttp(
+            OctopusHttp::new(
+                "http://127.0.0.1:1",
+                "fixture",
+                server.runtime.handle().clone(),
+            )
+            .unwrap(),
+        ),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
         token_http: OctopusHttp::new(

@@ -25,7 +25,7 @@ use platform::bus_api::routes as platform_bus_api_routes;
 use platform::http::OfferClient;
 use platform::logging::init;
 use platform::object_storage::ObjectStorage;
-use platform::octopus::OctopusHttp;
+use platform::octopus::{GraphqlHttp, OctopusHttp};
 use platform::offers_publisher::OffersPublisher;
 use reporting::prelude::register as reporting_register;
 use reporting::prelude::routes as reporting_routes;
@@ -209,10 +209,10 @@ async fn start_features(database_url: Result<String, VarError>) -> IoResult<AppS
         }
     };
     let object_storage = ObjectStorage::from_env(Handle::current()).map_err(Error::other)?;
-    let graphql_http = OfferClient::configured_graphql()?;
     let offer_details_http = OfferClient::configured_offer_details()?;
     let sitemap_http = OfferClient::configured_sitemaps()?;
     let token_http = OctopusHttp::from_env(Handle::current())?;
+    let graphql_http = GraphqlHttp(token_http.clone());
     let platform = spawn_blocking(move || {
         Platform::connect(
             &database_url,

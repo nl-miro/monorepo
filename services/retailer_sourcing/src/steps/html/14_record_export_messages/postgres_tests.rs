@@ -1,5 +1,6 @@
 use super::prelude::register;
 use crate::app as imported_app;
+use crate::platform::octopus::GraphqlHttp;
 use crate::tests::assert_batch_errors;
 use axum::Router;
 use axum::body::Body;
@@ -123,7 +124,14 @@ fn seed_export_event(db: &Database, export: &OfferExport, context: &EventContext
 fn app(db: &Database, server: &Server) -> Router {
     let platform = Platform {
         db: db.pool.clone(),
-        graphql_http: Default::default(),
+        graphql_http: GraphqlHttp(
+            OctopusHttp::new(
+                "http://127.0.0.1:1",
+                "fixture",
+                server.runtime.handle().clone(),
+            )
+            .unwrap(),
+        ),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
         token_http: OctopusHttp::new(

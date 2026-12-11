@@ -158,6 +158,7 @@ impl Request {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn route(&mut self, route: &str) {
         self.route = route.into();
     }

@@ -293,18 +293,6 @@ struct OfferProxy {
 }
 
 // const OFFER_PROXIES: &[&str] = &["http://10.1.0.102:8888"];
-const GRAPHQL_PROXIES: &[&str] = &[
-    "http://pkbnhcwu:ijuqjdiieo20@45.38.107.97:6014",
-    "http://pkbnhcwu:ijuqjdiieo20@198.23.243.226:6361",
-    "http://pkbnhcwu:ijuqjdiieo20@38.154.185.97:6370",
-    "http://pkbnhcwu:ijuqjdiieo20@191.96.254.138:6185",
-    "http://pkbnhcwu:ijuqjdiieo20@198.46.161.42:5092",
-    "http://pkbnhcwu:ijuqjdiieo20@64.137.10.153:5803",
-    "http://pkbnhcwu:ijuqjdiieo20@104.164.49.38:7693",
-    "http://pkbnhcwu:ijuqjdiieo20@23.26.71.145:5628",
-    "http://pkbnhcwu:ijuqjdiieo20@104.239.107.47:5699",
-    "http://pkbnhcwu:ijuqjdiieo20@23.27.208.120:5830",
-];
 const OFFER_DETAILS_PROXIES: &[&str] = &[
     "http://pkbnhcwu:ijuqjdiieo20@45.38.107.97:6014",
     "http://pkbnhcwu:ijuqjdiieo20@198.23.243.226:6361",
@@ -354,9 +342,6 @@ impl OfferClient {
         Ok(client)
     }
 
-    pub fn configured_graphql() -> Result<Self, StdIoError> {
-        Self::configured_pool("graphql", GRAPHQL_PROXIES)
-    }
     pub fn configured_sitemaps() -> Result<Self, StdIoError> {
         Self::configured_pool("sitemap", SITEMAP_PROXIES)
     }
@@ -386,6 +371,7 @@ impl OfferClient {
 
         route
     }
+    #[cfg(test)]
     pub fn get_storefront(&self, url: &str) -> Result<String, FetchError> {
         let index = self.next_route();
         let mut context = Request::new(url, "GET", &self.route_name(index));
@@ -450,6 +436,7 @@ impl OfferClient {
     }
 
     /// Explicit public Storefront token; the caller resolves a trusted endpoint from retailer configuration.
+    #[cfg(test)]
     pub fn post_storefront_json(
         &self,
         url: &str,
@@ -460,6 +447,7 @@ impl OfferClient {
     }
 
     /// A missing token deliberately uses the configured public Storefront channel.
+    #[cfg(test)]
     pub fn post_storefront_json_with_access(
         &self,
         url: &str,

@@ -1,10 +1,12 @@
 //! Step that acquires a storefront token.
 
 use crate::platform::bus::{Command, Event, Handle};
+use crate::platform::octopus::OctopusHttp;
 use crate::v2::prelude::{InitialFillNotConfigured, storefront_engine};
 use chrono::{DateTime, Utc};
 pub use retailer_sauce::prelude::Http as Fetch;
 use retailer_sauce::prelude::{InitialFillError, InitialFillIntegration, StorefrontToken};
+use retailer_sauce::shopify::graphql::Engine;
 use serde::{Deserialize, Serialize};
 use shared::retailer::RetailerCode;
 use tracing::info;
@@ -38,11 +40,43 @@ pub enum AcquireStorefrontTokenError {
     InitialFill(#[from] InitialFillError),
 }
 
+pub trait TokenFetcher {
+    fn acquire(
+        &self,
+        engine: &Engine,
+        url: &str,
+    ) -> Result<Option<StorefrontToken>, InitialFillError>;
+}
+
+impl<T: Fetch> TokenFetcher for T {
+    fn acquire(
+        &self,
+        engine: &Engine,
+        url: &str,
+    ) -> Result<Option<StorefrontToken>, InitialFillError> {
+        engine.resolve_access(self, url)
+    }
+}
+
+impl TokenFetcher for OctopusHttp {
+    fn acquire(
+        &self,
+        engine: &Engine,
+        url: &str,
+    ) -> Result<Option<StorefrontToken>, InitialFillError> {
+        let flow = self
+            .flow(url)
+            .with_retailer(engine.config().retailer_code());
+
+        engine.resolve_access(&flow, url)
+    }
+}
+
 pub struct Handler<F> {
     pub fetcher: F,
 }
 
-impl<F: Fetch + Send + Sync + 'static> Handle for Handler<F> {
+impl<F: TokenFetcher + Send + Sync + 'static> Handle for Handler<F> {
     type Command = AcquireStorefrontToken;
     type Event = StorefrontTokenAcquired;
     type Error = AcquireStorefrontTokenError;
@@ -55,7 +89,7 @@ impl<F: Fetch + Send + Sync + 'static> Handle for Handler<F> {
 
         // TODO: convert implementation to intention
         let engine = storefront_engine(rc)?;
-        let token = engine.resolve_access(&self.fetcher, &url)?;
+        let token = self.fetcher.acquire(&engine, &url)?;
 
         // TODO: convert implementation to intention
         info!(retailer = ?rc, has_token = token.is_some(), "Storefront access resolved");

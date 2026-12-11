@@ -3,15 +3,15 @@ use super::_02_acquire_storefront_token::AcquireStorefrontToken;
 use super::_02_acquire_storefront_token::Handler as AcquireStorefrontTokenHandler;
 use super::{_04_product_catalog_ids as catalog, _06_offer_details as details};
 use crate::platform::object_storage::OfferStorageMetadata;
+use crate::platform::octopus::GraphqlHttp;
 use crate::platform::octopus::OctopusHttp;
-use crate::platform::{bus::Handle, http, object_storage::ObjectStorage};
+use crate::platform::{bus::Handle, object_storage::ObjectStorage};
 use catalog::FetchOfferCatalogIdentifiers;
 use catalog::Handler as CatalogHandler;
 use chrono::Utc;
 use details::BUCKET;
 use details::Handler as OfferDetailsHandler;
 use details::{RawGraphQlOffer, RetrieveOfferDetailsUsingGraphQl, SourceType, Store, StoreError};
-use http::OfferClient;
 use retailer_data_extractor::load_retailer_config;
 use serde_json::Value;
 use serde_json::from_str;
@@ -80,7 +80,7 @@ fn run(rc: RetailerCode) {
 
         fetch_offer_catalog_identifiers
     };
-    let http = OfferClient::configured_offer_details().unwrap();
+    let http = GraphqlHttp(OctopusHttp::from_env(runtime.handle().clone()).unwrap());
     let handler = CatalogHandler {
         fetcher: http.clone(),
     };

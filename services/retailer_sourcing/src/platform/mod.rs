@@ -16,7 +16,7 @@ use db::DbPool;
 use db::connect as db_connect;
 use http::OfferClient;
 use object_storage::ObjectStorage;
-use octopus::OctopusHttp;
+use octopus::{GraphqlHttp, OctopusHttp};
 
 pub use retailer_sourcing::object_storage;
 #[cfg(test)]
@@ -30,7 +30,7 @@ pub(crate) mod test_objects;
 /// The raw capabilities features are built from.
 pub struct Platform {
     pub db: DbPool,
-    pub graphql_http: OfferClient,
+    pub graphql_http: GraphqlHttp,
     pub offer_details_http: OfferClient,
     pub sitemap_http: OfferClient,
     pub token_http: OctopusHttp,
@@ -44,7 +44,7 @@ impl Platform {
     pub fn connect(
         database_url: &str,
         object_storage: ObjectStorage,
-        graphql_http: OfferClient,
+        graphql_http: GraphqlHttp,
         offer_details_http: OfferClient,
         sitemap_http: OfferClient,
         token_http: OctopusHttp,

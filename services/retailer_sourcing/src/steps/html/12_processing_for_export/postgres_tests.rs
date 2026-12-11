@@ -1,3 +1,4 @@
+use crate::platform::octopus::GraphqlHttp;
 mod facts;
 
 use super::store::StoreError;
@@ -325,7 +326,14 @@ fn postgres_manual_queue_batches_prepare_export_without_downstream_services() {
     let source = stored_source(&server.client());
     let platform = Platform {
         db: db.pool.clone(),
-        graphql_http: Default::default(),
+        graphql_http: GraphqlHttp(
+            OctopusHttp::new(
+                "http://127.0.0.1:1",
+                "fixture",
+                server.runtime.handle().clone(),
+            )
+            .unwrap(),
+        ),
         offer_details_http: Default::default(),
         sitemap_http: Default::default(),
         token_http: OctopusHttp::new(

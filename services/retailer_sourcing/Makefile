@@ -13,6 +13,12 @@ endif
 ifneq ($(origin OBJECT_STORAGE_TOKEN),undefined)
 retailer_sourcing_object_storage_token := $(value OBJECT_STORAGE_TOKEN)
 endif
+ifneq ($(origin OCTOPUS_URL),undefined)
+retailer_sourcing_octopus_url := $(value OCTOPUS_URL)
+endif
+ifneq ($(origin OCTOPUS_TOKEN),undefined)
+retailer_sourcing_octopus_token := $(value OCTOPUS_TOKEN)
+endif
 ifneq ($(origin OFFERS_URL),undefined)
 retailer_sourcing_offers_url := $(value OFFERS_URL)
 endif
@@ -50,6 +56,12 @@ endif
 ifneq ($(origin retailer_sourcing_object_storage_token),undefined)
 OBJECT_STORAGE_TOKEN := $(retailer_sourcing_object_storage_token)
 endif
+ifneq ($(origin retailer_sourcing_octopus_url),undefined)
+OCTOPUS_URL := $(retailer_sourcing_octopus_url)
+endif
+ifneq ($(origin retailer_sourcing_octopus_token),undefined)
+OCTOPUS_TOKEN := $(retailer_sourcing_octopus_token)
+endif
 ifneq ($(origin retailer_sourcing_test_database_url),undefined)
 DATABASE_URL_TEST := $(retailer_sourcing_test_database_url)
 endif
@@ -57,6 +69,8 @@ export DATABASE_URL
 export DATABASE_URL_TEST
 export OBJECT_STORAGE_URL
 export OBJECT_STORAGE_TOKEN
+export OCTOPUS_URL
+export OCTOPUS_TOKEN
 
 .PHONY: test-postgres serve migrate migrate-redo require-database-url
 

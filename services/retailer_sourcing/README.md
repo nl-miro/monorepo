@@ -161,18 +161,37 @@ timeout, and no automatic retries or redirects. Start an object storage service
 that allows the seven existing pipeline buckets and `offer_export`. Without
 `DATABASE_URL`, the HTTP-only mode needs no object storage configuration.
 
-`OCTOPUS_URL` and `OCTOPUS_TOKEN` are also required with `DATABASE_URL` and are
-checked at the same point. `AcquireStorefrontToken` fetches the storefront page
-and its script assets through Octopus's `GET /v1/page` using
-[`octopus_client`](../../lib/octopus_client/README.md), instead of rotating
-through hardcoded proxies. The URL is an origin without a path, for example
-`http://127.0.0.1:3010` from a host running Octopus locally. Requests use a
-120-second timeout, no client retries and no redirect following. Only an `ok`
-reply counts as a page. Every other result fails the command with its Octopus
-request ID, result, attempt count, status and `Retry-After`, and normal queue
-retries apply. The Octopus operator must approve each storefront origin and the
-script origins that discovery reads (`https://cdn.shopify.com` and the Anker
-asset origins). See [ADR 94](../../docs/adr/0094-token-acquisition-through-octopus.md).
+`OCTOPUS_URL` and `OCTOPUS_TOKEN` are required with `DATABASE_URL` and checked
+before database initialization. The URL is an HTTP(S) origin without a path.
+Token discovery, market discovery, catalog traversal and GraphQL offer-detail
+downloads use Octopus v2 `POST /v1/fetch`. Sourcing retains a 360-second caller
+timeout and six-second GraphQL pacing, with no transport retries or redirects.
+Octopus itself has no request deadline.
+
+Octopus returns target statuses inside HTTP 200 JSON envelopes, with base64
+bodies. Only decoded target 2xx documents are accepted. Service failures carry
+separate typed codes and request IDs. Retry-After is reported in diagnostics;
+normal queue retry scheduling is unchanged. Individual asset failures are
+skipped, while capacity, challenges, authentication/configuration, target rate
+limits and protocol errors abort token discovery. Initial HTML failures fail
+acquisition. Discovery preserves first-valid-token ordering and same-origin
+asset filtering. Octopus manages shared domain identities and cookies; sourcing
+sends no session headers. Shopify tokens are target headers inside the envelope,
+separate from Octopus bearer authentication.
+
+Operators must configure storefront and GraphQL target hosts in Octopus before
+rollout. Sitemap and HTML GET transports retain their existing proxy pools.
+See [ADR 97](../../docs/adr/0097-octopus-v2-fetch.md).
+
+The Bruno Retailer Sourcing collection sets a 360-second timeout for each
+incoming request, including command runs. Its collection pre-request script
+uses `req.setTimeout(360000)` (milliseconds). Sourcing does not impose an
+application-level HTTP timeout; upstream proxies may impose their own limits.
+Octopus's server-side processing budget is independent of sourcing's timeout.
+
+To check the Bruno setting, open the collection and verify `req.getTimeout()`
+is `360000` in a request pre-request script, or run the collection script against
+a `req.setTimeout` stub and assert that it receives `360000`.
 
 ### HTTP outbox delivery
 

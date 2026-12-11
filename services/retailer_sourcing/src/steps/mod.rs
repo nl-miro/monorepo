@@ -34,7 +34,7 @@ pub(crate) fn register_shopify_steps(bus: &mut Bus, platform: &Platform) {
     });
     bus.handle(OfferDetailsHandler {
         clock: Utc::now,
-        fetcher: platform.offer_details_http.clone(),
+        fetcher: platform.graphql_http.clone(),
         store: OfferDetailsPgStore::new(platform.db.clone(), platform.object_storage.clone()),
     });
     bus.handle(ExtractGraphQlOfferDetailsHandler {
