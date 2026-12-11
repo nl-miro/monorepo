@@ -161,3 +161,9 @@ Decision, Consequences) and give it the next number.
 - [93: Requested and observed context for HTML offers](0093-html-offer-context.md)
 
 - [94: Storefront token acquisition through Octopus](0094-token-acquisition-through-octopus.md)
+
+- [95. Token-acquisition session propagation](0095-token-acquisition-session-propagation.md)
+
+- [96. First valid token source and resilient asset discovery](0096-token-discovery-first-valid-source.md)
+
+- [97. Octopus v2 fetch transport](0097-octopus-v2-fetch.md)
