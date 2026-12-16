@@ -490,8 +490,6 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "everyday"
 version = "0.1.1"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "e421ec780baf93904d23592e84768f6c5f08a0b8fb9bd8d826b8ef1df33e5cda"
 dependencies = [
  "regex",
  "serde",
@@ -1270,8 +1268,6 @@ dependencies = [
 [[package]]
 name = "money"
 version = "0.1.2"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "f96d1080a3a570926a59b70a397b244e320be5b3ab0e79309dc145b9df07258d"
 dependencies = [
  "serde",
 ]
@@ -1962,8 +1958,6 @@ dependencies = [
 [[package]]
 name = "retailer_sauce"
 version = "0.7.2"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "e5f51d760f499d5aeb403847033b7e2d352c324ce5b3c247e96364bf299ef7cb"
 dependencies = [
  "chrono",
  "everyday",
@@ -1982,8 +1976,6 @@ dependencies = [
 [[package]]
 name = "retailers_anker"
 version = "0.8.5"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "dd3ce60e2f7b09157883badc9dac965e368489026a8cbe43bd1bc61e5931512d"
 dependencies = [
  "chrono",
  "graphql_client",
@@ -2001,8 +1993,6 @@ dependencies = [
 [[package]]
 name = "retailers_minisforum"
 version = "0.7.3"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "2b54933acdf3b6f231a097622db63a1a699d1ab46fd4894db14847cc895a584b"
 dependencies = [
  "graphql_client",
  "html-extractor",
@@ -2019,8 +2009,6 @@ dependencies = [
 [[package]]
 name = "retailers_ugreen"
 version = "0.6.3"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "0c0954f85f576e04e02387363c0b0658062a1c8e54859a1df00390a34fa71a31"
 dependencies = [
  "graphql_client",
  "html-extractor",
@@ -2397,8 +2385,6 @@ dependencies = [
 [[package]]
 name = "shared"
 version = "0.2.0"
-source = "sparse+https://bodul-hq.github.io/crates/"
-checksum = "0733b7ca696415096039cdd8e1c290bddd17335b9763145921b5aa30ae9e8f2f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",

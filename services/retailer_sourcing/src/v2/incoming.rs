@@ -13,7 +13,7 @@ use shared::retailer::RetailerCode;
 /// The Shopify engine for a retailer's storefront, or an error when the
 /// retailer has no storefront configuration.
 pub(crate) fn storefront_engine(rc: RetailerCode) -> Result<Engine, InitialFillNotConfigured> {
-    let engine = Engine(load_retailer_config(rc)?);
+    let engine = Engine::new(load_retailer_config(rc)?);
 
     Ok(engine)
 }
@@ -41,19 +41,27 @@ mod tests {
         let ca = contexts(RetailerCode::AnkerCa);
         assert_eq!(
             ca.iter()
-                .map(|c| (c.country.as_deref(), c.language.as_str()))
+                .map(|c| (
+                    c.country.map(|country| country.as_str()),
+                    c.language.as_str()
+                ))
                 .collect::<Vec<_>>(),
             [(Some("CA"), "EN"), (Some("CA"), "FR")]
         );
         assert_eq!(
-            contexts(RetailerCode::AnkerEu)[0].country.as_deref(),
+            contexts(RetailerCode::AnkerEu)[0]
+                .country
+                .map(|country| country.as_str()),
             Some("AT")
         );
         assert_eq!(contexts(RetailerCode::AnkerDe).len(), 1);
         let eu = contexts(RetailerCode::MinisForumEu);
         assert_eq!(
             eu.iter()
-                .map(|c| (c.country.as_deref(), c.language.as_str()))
+                .map(|c| (
+                    c.country.map(|country| country.as_str()),
+                    c.language.as_str()
+                ))
                 .collect::<Vec<_>>(),
             [(None, "EN")]
         );

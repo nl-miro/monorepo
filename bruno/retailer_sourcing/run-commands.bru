@@ -12,8 +12,12 @@ post {
 
 body:json {
   {
-    "limit": 20
+    "limit": 1000
   }
+}
+
+script:pre-request {
+  req.setTimeout(360000);
 }
 
 docs {

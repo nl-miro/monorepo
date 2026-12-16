@@ -15,7 +15,7 @@ retailer_sauce.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shared.workspace = true
-sitemap = { version = "0.2.0", registry = "bodul" }
+sitemap = { path = "../../../../space/bodul_hq/lib_sitemap" }
 tokio.workspace = true
 
 [dev-dependencies]

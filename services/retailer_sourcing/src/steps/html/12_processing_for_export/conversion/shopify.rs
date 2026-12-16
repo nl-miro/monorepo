@@ -1,6 +1,7 @@
 //! Project the nested v2 Shopify artifact onto the existing offers import contract.
 
-use super::{ConversionError, OfferImport, Variation, VariationIdentifiers};
+use super::{ConversionError, Variation, VariationIdentifiers};
+use crate::steps::offer_import::OfferImport;
 use chrono::{DateTime, Utc};
 use retailer_sauce::prelude::{
     Availability, ExternalIdentifiers, Gtin, Localization, Observation, ShopifyHandle,
@@ -17,6 +18,23 @@ use std::collections::{HashMap, HashSet};
 struct Document {
     images: HashMap<u64, Image>,
     variations: Vec<ShopifyVariation>,
+}
+
+impl Document {
+    fn validate_acquisition_times(
+        &self,
+        acquired_at: DateTime<Utc>,
+    ) -> Result<(), ConversionError> {
+        for (index, variation) in self.variations.iter().enumerate() {
+            if variation.timeline.acquired_at != acquired_at {
+                let error = ConversionError::TimelineMismatch { index };
+
+                return Err(error);
+            }
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -73,36 +91,21 @@ pub(crate) fn shopify_imports(
     acquired_at: DateTime<Utc>,
 ) -> Result<Vec<(u64, OfferImport)>, ConversionError> {
     let document: Document = from_str(body)?;
-    if let Some(index) = document.variations.iter().position(|item| {
-        let output = item.timeline.acquired_at != acquired_at;
+    document.validate_acquisition_times(acquired_at)?;
 
-        output
-    }) {
-        {
-            let timeline_mismatch = ConversionError::TimelineMismatch { index };
-
-            return Err(timeline_mismatch);
-        };
-    }
     let mut imports = Vec::new();
     let mut urls = HashSet::new();
     for (index, item) in document.variations.into_iter().enumerate() {
         let Some(url) = item.content.url else {
             continue;
         };
+
         let (price, was_price) = match item.pricing {
             Pricing::Unknown => continue,
-            Pricing::Standard(price) => {
-                let output = (price, None);
-
-                output
-            }
-            Pricing::Discounted(price, was) => {
-                let output = (price, Some(was));
-
-                output
-            }
+            Pricing::Standard(price) => (Some(price), None),
+            Pricing::Discounted(price, was) => (Some(price), Some(was)),
         };
+
         if !urls.insert(url.clone()) {
             {
                 let duplicate_url = ConversionError::DuplicateUrl { index };
@@ -110,36 +113,23 @@ pub(crate) fn shopify_imports(
                 return Err(duplicate_url);
             };
         }
+
         let mut images = Vec::new();
-        for id in item
-            .content
-            .featured_image
-            .into_iter()
-            .chain(item.content.images)
-        {
-            let image = document
-                .images
-                .get(&id)
-                .ok_or(ConversionError::MissingImage { id })?;
-            images.push(&image.url);
+
+        if let Some(id) = item.content.featured_image {
+            let featured_image = resolve_image_url(&document.images, id)?;
+            images.push(featured_image);
         }
+
+        for id in item.content.images {
+            let image = resolve_image_url(&document.images, id)?;
+            images.push(image);
+        }
+
         let ids = item.identifiers;
-        let country = item.market.parse().map_err(|_| {
-            let invalid_market = ConversionError::InvalidMarket {
-                market: item.market.clone(),
-            };
+        let country = resolve_country(&item.market)?;
+        let language = resolve_language(&item.content.language)?;
 
-            invalid_market
-        })?;
-        let language = source_locale(&item.content.language.replace('_', "-"))
-            .map_err(|reason| {
-                let invalid = ConversionError::Invalid {
-                    reason: reason.to_string(),
-                };
-
-                invalid
-            })?
-            .canonical;
         let variation = Variation {
             title: item.content.title,
             url,
@@ -157,7 +147,7 @@ pub(crate) fn shopify_imports(
                     shopify_handle: Some(ids.handle),
                 },
             },
-            price: Some(price),
+            price: price,
             was_price: Observation::Observed(was_price),
             availability: Observation::Observed(Some(if item.flags.available_for_sale {
                 Availability::Available
@@ -169,7 +159,7 @@ pub(crate) fn shopify_imports(
                 description: Some(item.content.description),
             }),
             localization: Localization {
-                target_market: Some(TargetMarket::Country { code: country }),
+                target_market: Some(country),
                 language: Some(language),
             },
         };
@@ -180,6 +170,43 @@ pub(crate) fn shopify_imports(
     }
 
     Ok(imports)
+}
+
+fn resolve_image_url(images: &HashMap<u64, Image>, id: u64) -> Result<&str, ConversionError> {
+    let Some(image) = images.get(&id) else {
+        let error = ConversionError::MissingImage { id };
+
+        return Err(error);
+    };
+
+    Ok(&image.url)
+}
+
+fn resolve_country(market: &str) -> Result<TargetMarket, ConversionError> {
+    let Ok(code) = market.parse() else {
+        let error = ConversionError::InvalidMarket {
+            market: market.to_owned(),
+        };
+
+        return Err(error);
+    };
+
+    let country = TargetMarket::Country { code };
+
+    Ok(country)
+}
+
+fn resolve_language(language: &str) -> Result<String, ConversionError> {
+    let normalized = language.replace('_', "-");
+    let locale = source_locale(&normalized).map_err(|reason| {
+        let error = ConversionError::Invalid {
+            reason: reason.to_string(),
+        };
+
+        error
+    })?;
+
+    Ok(locale.canonical)
 }
 
 #[cfg(test)]
@@ -215,8 +242,8 @@ mod tests {
         assert_eq!(payload["url"], url);
         assert_eq!(payload["localization"]["language"], "fr");
         assert_eq!(
-            payload["external_identifiers"]["shopify_product_variation_gid"],
-            "gid://shopify/ProductVariant/3"
+            payload["external_identifiers"][2],
+            json!({"ShopifyProductVariantId":3})
         );
         assert_eq!(payload["images"], json!(["https://ca.example/a.jpg"]));
         assert_eq!(payload["acquired_at"], acquired_at);

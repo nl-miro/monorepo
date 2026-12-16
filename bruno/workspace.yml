@@ -12,6 +12,14 @@ collections:
     path: "offers"
   - name: "customer_facing"
     path: "customer_facing"
+  - name: "octopus"
+    path: "/home/nulllabs/work/space/zadruga/bodul/mahala/bruno/octopus"
+  - name: "octopus-test"
+    path: "/home/nulllabs/work/space/zadruga/bodul/mahala/bruno/octopus-test"
+  - name: "zephyr"
+    path: "/home/nulllabs/work/space/zadruga/bodul/mahala/bruno/zephyr"
+  - name: "zephyr-test"
+    path: "/home/nulllabs/work/space/zadruga/bodul/mahala/bruno/zephyr-test"
 
 specs:
 

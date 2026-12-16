@@ -5,9 +5,13 @@ include ../../make/rust.mk
 serve:
 	cargo run
 
+# Container addresses for dumps; environment and command-line overrides still work.
+dump-sitemap-sources dump-offer-details: export RETAILER_SOURCING_URL ?= http://172.28.100.40:3000
+dump-offer-details: export OBJECT_STORAGE_URL ?= http://172.28.100.43:3000
+
 # Downloads every fetched sitemap file from retailer_sourcing's API to
 # DATA_DIR/<retailer>/sitemaps/sources. Set RETAILER_SOURCING_URL to the
-# service's address; it defaults to http://localhost:3000.
+# service's address to override the container default above.
 DATA_DIR ?= ../../../data
 dump-sitemap-sources:
 	cargo run --release --bin dump-sitemap-sources -- $(DATA_DIR)

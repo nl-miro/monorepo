@@ -15,6 +15,7 @@ use details::SourceType;
 use details::Store;
 use details::fetch_in_context;
 use details::{RawGraphQlOffer, StoreError};
+use money::Currency;
 use retailer_data_extractor::Step;
 use retailer_data_extractor::initial_fill_process;
 use retailer_data_extractor::load_retailer_config;
@@ -24,6 +25,7 @@ use retailer_sauce::prelude::Http;
 use retailer_sauce::prelude::HttpError;
 use retailer_sauce::prelude::MarketContext;
 use retailer_sauce::prelude::StorefrontToken;
+use retailer_sauce::prelude::{Country, Language};
 use retailer_sauce::retailers::config::offer_details::SettingsVersion;
 use serde_json::from_str;
 use serde_json::from_value;
@@ -88,7 +90,7 @@ fn tokenless_retries_skip_discovery_and_catalog_ignores_historical_tokens() {
             let mut response = catalog_page(1, 1, false, "last");
             response["extensions"] = json!({"context":{
                 // A countryless context accepts whichever default the shop reports.
-                "country":context.country.as_deref().unwrap_or("US"),
+                "country":context.country.map(|country| country.as_str()).unwrap_or("US"),
                 "language":context.language
             }});
             // Old catalog commands can still carry credentials acquired earlier.
@@ -1117,11 +1119,7 @@ fn nordic_acquisition_discovers_browser_tokens_and_preserves_environment_overrid
 #[test]
 #[ignore = "retailer integration disconnected"]
 fn contextual_details_preserve_market_in_every_page_and_artifact() {
-    let context = MarketContext {
-        country: "CA".into(),
-        language: "FR".into(),
-        currency: "CAD".into(),
-    };
+    let context = MarketContext::new(Country::Canada, Language::FR, Currency::CAD);
     let id = "gid://shopify/Product/1";
     let mut p = product(id);
     p = from_str(&p.to_string().replace("AUD", "CAD")).unwrap();
@@ -1143,8 +1141,8 @@ fn contextual_details_preserve_market_in_every_page_and_artifact() {
     }
 
     for op in fetcher.calls.lock().unwrap().iter() {
-        assert_eq!(op.variables["country"], context.country);
-        assert_eq!(op.variables["language"], context.language);
+        assert_eq!(op.variables["country"], context.country().as_str());
+        assert_eq!(op.variables["language"], context.language().as_str());
     }
 }
 
@@ -1233,7 +1231,7 @@ fn fetch_details<F: Http>(
 fn countryless_inventory_context_survives_catalog_batches_and_detail_pagination() {
     let retailer = load_retailer_config(RetailerCode::MinisForumEu).unwrap();
     let context = retailer.initial_fill_contexts().unwrap().remove(0);
-    assert_eq!(context.language, "EN");
+    assert_eq!(context.language, Language::EN);
     assert_eq!(context.country, None);
     let with_context = |mut value: Value| {
         value["extensions"] = json!({"context":{"country":"DE","language":"EN"}});
@@ -1259,7 +1257,12 @@ fn countryless_inventory_context_survives_catalog_batches_and_detail_pagination(
         .unwrap()
         .remove(0);
     assert_eq!(
-        event.context.as_ref().unwrap().observed_country.as_deref(),
+        event
+            .context
+            .as_ref()
+            .unwrap()
+            .observed_country
+            .map(|country| country.as_str()),
         Some("DE")
     );
     assert_eq!((event.product_count, event.loop_count), (501, 2));
@@ -1294,9 +1297,9 @@ fn countryless_inventory_context_survives_catalog_batches_and_detail_pagination(
     let observed = result.context.unwrap();
     assert_eq!(
         (
-            observed.country.as_str(),
-            observed.language.as_str(),
-            observed.currency.as_str()
+            observed.country().as_str(),
+            observed.language().as_str(),
+            observed.currency().as_str()
         ),
         ("DE", "EN", "AUD")
     );

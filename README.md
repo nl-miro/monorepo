@@ -150,8 +150,10 @@ shows exact inbox/command/event/outbox status counts for the three pipeline serv
   The services lockfile pins resolved versions and checksums; no sibling Mulac
   checkout is required. See [ADR 42](docs/adr/0042-published-mulac-crates.md)
   and the [0.5 integration changes](docs/adr/0043-mulac-0-5-integration.md).
-- Access to the `bodul` Cargo registry at `https://bodul-hq.github.io/crates/` for
-  the published retailer integrations and their supporting crates.
+- Check out the Bodul repositories under `../../space/bodul_hq/` relative to the
+  monorepo root. Cargo uses local paths to `lib_everyday`, `lib_money`,
+  `lib_retailer_sauce`, `lib_retailers_anker`, `lib_retailers_minisforum`,
+  `lib_retailers_ugreen`, `lib_shared` and `lib_sitemap`.
 - PostgreSQL 16 or later for `object_storage`, `offers`, and `customer_facing` (separate UTF8 databases), and to run the `retailer_sourcing` pipeline.
 - The `retailer_sourcing` pipeline also requires a running object storage service, configured with `OBJECT_STORAGE_URL` and `OBJECT_STORAGE_TOKEN`; see its [setup](services/retailer_sourcing/README.md).
 - PostgreSQL `pg_trgm`, provisioned in the trusted `customer_facing_extensions` schema before customer-facing migrations; see its README for setup.

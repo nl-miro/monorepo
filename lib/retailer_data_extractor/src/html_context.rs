@@ -59,6 +59,7 @@ pub fn resolve_context(
 mod tests {
     use super::*;
     use crate::load_retailer_config;
+    use retailer_sauce::prelude::Language;
     #[test]
     fn supported_html_storefronts_select_and_validate_their_context() {
         for (retailer, currency) in [
@@ -78,14 +79,14 @@ mod tests {
             assert_eq!(select_url(retailer, &url, requested).unwrap(), url);
             let body = format!(
                 "<html lang='{}'><script>Shopify.country = \"{}\";</script><meta property='product:price:currency' content='{currency}'>",
-                requested.language,
-                requested.country.as_deref().unwrap()
+                requested.language.as_str(),
+                requested.country.unwrap().as_str()
             );
             let resolved = resolve_context(retailer, &body, requested)
                 .unwrap()
                 .unwrap();
-            assert_eq!(resolved.currency, currency);
-            assert_eq!(resolved.country, requested.country.as_deref().unwrap());
+            assert_eq!(resolved.currency().as_str(), currency);
+            assert_eq!(resolved.country(), requested.country.unwrap());
             assert!(resolve_context(retailer, "<html lang='xx-US'>", requested).is_err());
             assert!(
                 resolve_context(retailer, "<html>", requested)
@@ -96,7 +97,7 @@ mod tests {
                 select_url(retailer, "https://foreign.example/products/test", requested).is_err()
             );
             let mut unsupported = requested.clone();
-            unsupported.language = "ZZ".into();
+            unsupported.language = Language::HR;
             assert!(select_url(retailer, &url, &unsupported).is_err());
         }
     }

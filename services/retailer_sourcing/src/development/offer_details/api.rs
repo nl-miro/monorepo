@@ -175,6 +175,8 @@ mod postgres_tests {
     use chrono::{DateTime, Utc};
     use diesel::sql_query as diesel_sql_query;
     use diesel::sql_types::Timestamptz;
+    use money::Currency;
+    use retailer_sauce::prelude::{Country, Language};
     use serde_json::from_slice;
     use tokio::runtime::Runtime;
 
@@ -218,11 +220,11 @@ mod postgres_tests {
         let newer = insert(
             "https://shop.test/b",
             "2026-10-26T12:00:00.000002Z".parse().unwrap(),
-            Some(MarketContext {
-                country: "CA".into(),
-                language: "FR".into(),
-                currency: "CAD".into(),
-            }),
+            Some(MarketContext::new(
+                Country::Canada,
+                Language::FR,
+                Currency::CAD,
+            )),
         );
         let app = imported_app(AppState {
             db: Some(db.pool.clone()),

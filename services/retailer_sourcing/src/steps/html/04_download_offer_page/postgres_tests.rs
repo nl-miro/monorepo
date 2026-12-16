@@ -1,6 +1,8 @@
 use chrono::{DateTime, Utc};
+use money::Currency;
 use retailer_sauce::initial_fill::RequestedContext;
 use retailer_sauce::prelude::MarketContext;
+use retailer_sauce::prelude::{Country, Language};
 use serde_json::{from_value, to_value};
 use std::sync::Barrier;
 use std::thread::scope as std_thread_scope;
@@ -38,16 +40,16 @@ pub(super) fn verify_round_trip(db: &Database, objects: ObjectStorage) {
     let mut conn = db.pool.get().unwrap();
     let mut entity = entity();
     entity.requested_context = Some(RequestedContext {
-        country: Some("AU".into()),
-        language: "EN".into(),
+        country: Some(Country::Australia),
+        language: Language::EN,
         currency: None,
         observed_country: None,
     });
-    entity.context = Some(MarketContext {
-        country: "AU".into(),
-        language: "EN".into(),
-        currency: "AUD".into(),
-    });
+    entity.context = Some(MarketContext::new(
+        Country::Australia,
+        Language::EN,
+        Currency::AUD,
+    ));
     let stored = store.store_raw_offer(&entity).unwrap();
     assert_eq!(stored.content_size, entity.body.len() as u64);
     let before = json_query(&mut conn, ROW);

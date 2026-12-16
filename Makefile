@@ -10,13 +10,13 @@ DATA_DIR ?= ../data
 
 # Downloads every fetched sitemap file from retailer_sourcing's API to
 # DATA_DIR/<retailer>/sitemaps/sources. Set RETAILER_SOURCING_URL to the
-# service's address; it defaults to http://localhost:3000.
+# service's address to override the container default in apps/development/Makefile.
 dump-sitemap-sources:
 	$(MAKE) -C apps/development dump-sitemap-sources DATA_DIR=$(abspath $(DATA_DIR))
 
 # Lists offer metadata from retailer_sourcing, then downloads HTML from object_storage.
 # Writes to DATA_DIR/<retailer>/offer_details/sources. Set RETAILER_SOURCING_URL to the
-# service's address; it defaults to http://localhost:3000.
+# service's address to override the container default in apps/development/Makefile.
 # Set OBJECT_STORAGE_URL and optionally OBJECT_STORAGE_TOKEN for the payloads.
 dump-offer-details:
 	$(MAKE) -C apps/development dump-offer-details DATA_DIR=$(abspath $(DATA_DIR))

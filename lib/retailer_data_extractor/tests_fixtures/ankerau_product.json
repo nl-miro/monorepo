@@ -282,13 +282,6 @@
   "productType": "",
   "publishedAt": "2026-10-10T07:53:02Z",
   "requiresSellingPlan": false,
-  "sellingPlanGroups": {
-    "pageInfo": {
-      "hasNextPage": false,
-      "endCursor": null
-    },
-    "edges": []
-  },
   "seo": {
     "__typename": "SEO",
     "description": null,
@@ -370,13 +363,6 @@
               "value": "Default Title"
             }
           ],
-          "sellingPlanAllocations": {
-            "pageInfo": {
-              "hasNextPage": false,
-              "endCursor": null
-            },
-            "edges": []
-          },
           "sku": "A1367H11",
           "storeAvailability": {
             "pageInfo": {

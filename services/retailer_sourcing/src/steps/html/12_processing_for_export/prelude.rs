@@ -23,9 +23,7 @@ pub fn register(bus: &mut Bus, platform: &Platform) {
 #[cfg(test)]
 pub(crate) mod testing {
     pub(crate) use super::super::conversion::tests::{ANKER, source};
-    pub use super::super::entity::{
-        ExclusionReason, ExportEntry, ExportExclusion, ExportSource, OfferImport,
-    };
+    pub use super::super::entity::{ExclusionReason, ExportEntry, ExportExclusion, ExportSource};
     use super::super::handler::Store;
     pub(crate) use super::super::test_facts::{
         assert_payloads as assert_fact_payloads, document as fact_document,
@@ -33,6 +31,7 @@ pub(crate) mod testing {
     use super::{OfferExport, OfferExportWasPrepared, PgStore};
     use crate::platform::db::DbPool;
     use crate::platform::object_storage::{ObjectStorage, STRUCTURALIZED_OFFERS_BUCKET};
+    pub(crate) use crate::steps::prelude::OfferImport;
 
     /// A source whose structuralized `document` is in object storage.
     pub fn stored_source(objects: &ObjectStorage, document: &str) -> ExportSource {

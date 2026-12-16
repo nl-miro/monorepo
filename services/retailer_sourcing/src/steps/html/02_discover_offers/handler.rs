@@ -85,6 +85,7 @@ impl<S: Store> Handle for Handler<S> {
 
 #[cfg(test)]
 mod tests {
+    use retailer_sauce::prelude::{Country, Language};
     use shared::retailer::RetailerCode;
 
     use super::*;
@@ -189,7 +190,7 @@ mod tests {
         for ((event, url), language) in events.iter().zip(urls).zip(["EN", "FR"]) {
             let context = event.requested_context.as_ref().unwrap();
             assert_eq!(event.url, url);
-            assert_eq!(context.language, language);
+            assert_eq!(context.language.as_str(), language);
             let identity = to_vec(&(rc, url, "CA", language)).unwrap();
             assert_eq!(event.offer_id, Uuid::new_v5(&id, &identity));
         }
@@ -198,16 +199,19 @@ mod tests {
     #[test]
     fn contextual_offers_have_stable_separate_identities() {
         use retailer_sauce::initial_fill::RequestedContext;
-        let make_context = |country: &str| RequestedContext {
-            country: Some(country.into()),
-            language: "EN".into(),
+        let make_context = |country| RequestedContext {
+            country: Some(country),
+            language: Language::EN,
             currency: None,
             observed_country: None,
         };
         let command = DiscoverOffers {
             consolidated_sitemap_id: Uuid::now_v7(),
             rc: RetailerCode::AnkerAu,
-            requested_contexts: Some(vec![make_context("AU"), make_context("NZ")]),
+            requested_contexts: Some(vec![
+                make_context(Country::Australia),
+                make_context(Country::NewZealand),
+            ]),
         };
         let handler = handler(&["https://www.anker.com/au/products/test"]);
         let first = handler.handle(command.clone()).unwrap();

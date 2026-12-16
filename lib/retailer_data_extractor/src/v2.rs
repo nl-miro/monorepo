@@ -1,5 +1,5 @@
 //! Typed extraction of persisted initial-fill artifacts.
-use retailer_sauce::shopify::graphql::raw::RawOfferDetails;
+use retailer_sauce::shopify::raw::ShopifyGraphQlRawOfferDetails;
 use retailers_anker::extracted::ExtractedOfferDetails;
 use retailers_anker::prelude::{
     load_retailer_config,
@@ -31,9 +31,9 @@ pub fn extract_v2_for(code: RetailerCode, json: &str) -> Result<String, Extracto
         return Err(ExtractorError::GraphQlUnsupported(code));
     }
 
-    let raw =
-        from_str::<RawOfferDetails>(json).map_err(ExtractorError::decode(Document::RawArtifact))?;
-    let extracted = ExtractedOfferDetails::try_from(raw)?;
+    let raw = from_str::<ShopifyGraphQlRawOfferDetails>(json)
+        .map_err(ExtractorError::decode(Document::RawArtifact))?;
+    let extracted = ExtractedOfferDetails::try_from_raw(code, raw)?;
     serde_json_to_string(&extracted).map_err(ExtractorError::encode(Document::Extracted))
 }
 
@@ -172,10 +172,14 @@ mod anker_tests {
 #[cfg(test)]
 pub(crate) fn assert_extracted_contract(output: &SerdeJsonValue, source: &SerdeJsonValue) {
     let product_id = ShopifyProductId::from_gid(source["product"]["id"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        output["product"]["identifiers"]["id"].as_u64().unwrap(),
-        product_id.id()
-    );
+    let product_ids = output["product"]["identifiers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|identifier| identifier.get("ShopifyProductId"))
+        .map(|id| id.as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(product_ids, vec![product_id.id()]);
     assert_eq!(
         output["product"]["content"]["title"],
         source["product"]["title"]

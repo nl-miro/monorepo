@@ -252,13 +252,6 @@
   "productType": "Docking Station",
   "publishedAt": "2024-05-09T12:24:22Z",
   "requiresSellingPlan": false,
-  "sellingPlanGroups": {
-    "pageInfo": {
-      "hasNextPage": false,
-      "endCursor": null
-    },
-    "edges": []
-  },
   "seo": {
     "__typename": "SEO",
     "description": "Ugreen 9-in-1 4k HDMI Universal Docking Station boost your work efficiency with the DisplayLink Technology to extend dual 4K@60Hz monitors for Windows and macOS systems.",
@@ -339,13 +332,6 @@
               "value": "Default Title"
             }
           ],
-          "sellingPlanAllocations": {
-            "pageInfo": {
-              "hasNextPage": false,
-              "endCursor": null
-            },
-            "edges": []
-          },
           "sku": "90912+10334+10232",
           "storeAvailability": {
             "pageInfo": {

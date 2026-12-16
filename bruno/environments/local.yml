@@ -12,3 +12,36 @@ variables:
   - name: customerFacingBaseUrl
     value: http://172.28.100.42:3000
     description: ""
+  - name: octopusBaseUrl
+    value: http://172.28.101.2:3000
+    description: "Octopus direct page delivery (also published on 127.0.0.1:3010)"
+  - name: zephyrBaseUrl
+    value: http://172.28.101.100:3000
+    description: "make up: zephyr on the mahala network (ZEPHYR_VARIANT selects the build)"
+  - name: originUrl
+    value: http://origin.mahala.test
+    description: "Fake target site, reachable only through the proxy"
+  - name: proxyScheme
+    value: http
+    description: ""
+  - name: proxyHost
+    value: proxy
+    description: "Local squid; replace with a real proxy to test one"
+  - name: proxyPort
+    value: "3128"
+    description: ""
+  - name: zephyrBaseUrl
+    value: http://172.28.101.101:3000
+    description: "make matrix"
+  - name: originUrl
+    value: http://origin.mahala.test
+    description: "Fake target site, reachable only through the proxy"
+  - name: proxyScheme
+    value: http
+    description: ""
+  - name: proxyHost
+    value: proxy
+    description: "Local squid; replace with a real proxy to test one"
+  - name: proxyPort
+    value: "3128"
+    description: ""

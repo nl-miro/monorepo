@@ -110,7 +110,7 @@ impl<S: Store, F: FetchOfferPage> Handler<S, F> {
     ) -> Result<Vec<OfferPageWasDownloaded>, DownloadOfferPageError> {
         let selected_url = match command.requested_context.as_ref() {
             Some(context) if !matches_sitemap_context(command.rc, &command.url, context)? => {
-                info!(offer_id = %command.offer_id, language = %context.language,
+                info!(offer_id = %command.offer_id, language = %context.language.as_str(),
                     "skipping download for the other Canadian storefront language");
                 return Ok(Vec::new());
             }
@@ -197,6 +197,7 @@ mod tests {
     use crate::platform::object_storage::Error as PlatformObjectStorageError;
     use crate::platform::object_storage::OfferStorageMetadata as PlatformObjectStorageOfferStorageMetadata;
     use chrono::Utc as ChronoUtc;
+    use retailer_sauce::prelude::{Country, Language};
 
     use shared::retailer::RetailerCode;
     use std::sync::Mutex;
@@ -534,8 +535,8 @@ mod tests {
         command.rc = RetailerCode::AnkerCa;
         command.url = CAMERA.into();
         let context = RequestedContext {
-            country: Some("CA".into()),
-            language: "FR".into(),
+            country: Some(Country::Canada),
+            language: Language::FR,
             currency: None,
             observed_country: None,
         };
@@ -557,7 +558,7 @@ mod tests {
         assert!(conflicting.store.log.lock().unwrap().is_empty());
 
         command.requested_context = Some(RequestedContext {
-            language: "EN".into(),
+            language: Language::EN,
             ..context
         });
         let skipped = handler
@@ -574,8 +575,8 @@ mod tests {
         command.rc = RetailerCode::AnkerAu;
         command.url = "https://www.anker.com/au/products/test".into();
         command.requested_context = Some(RequestedContext {
-            country: Some("AU".into()),
-            language: "EN".into(),
+            country: Some(Country::Australia),
+            language: Language::EN,
             currency: None,
             observed_country: None,
         });
@@ -590,7 +591,7 @@ mod tests {
             let events = handler.handle_with_sleep(command.clone(), |_| {}).unwrap();
             assert_eq!(events[0].requested_context, command.requested_context);
             assert_eq!(
-                events[0].context.as_ref().map(|c| c.currency.as_str()),
+                events[0].context.as_ref().map(|c| c.currency().as_str()),
                 expected_currency
             );
             assert_eq!(handler.store.log.lock().unwrap().len(), 1);
