@@ -357,6 +357,7 @@ folder; it's git-ignored):
 | File                               | Contains                                                                                                                       |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `retailer_sourcing.log.YYYY-MM-DD` | The same lines as stderr: each step's outcome, skipped sitemap files, failed downloads and commands, one line per HTTP request |
+| `decisions.log.YYYY-MM-DD` | Intentional missing-URL import skips and missing-price export exclusions, with reason and source identifiers; also copied to stderr and the main log |
 | `timing.log.YYYY-MM-DD`            | How long each fetch, command and reaction took, and whether it succeeded                                                       |
 
 Retailer HTTP fetch failures include a per-attempt UUIDv7 `request_id`, method,
@@ -379,6 +380,11 @@ never included. An unspecified proxy endpoint means none or implicit environment
 proxy discovery; it does not prove the connection was direct. These diagnostics
 do not change routing, retries, pacing, redirects or timeout settings, and cannot
 recover details from historical failures. No database migration is required.
+
+Decision records use the `decisions` tracing target at `info` level. Retries may
+repeat decisions; this is a diagnostic log, not a transactional audit trail.
+Historical decisions are not backfilled. Use `docker logs` to see them alongside
+other service messages, or read `decisions.log.YYYY-MM-DD` inside `LOG_DIR`.
 
 `RUST_LOG` sets the level, for example `RUST_LOG=debug`; the default is `info`.
 In the compose container the files are written inside the container, so mount a

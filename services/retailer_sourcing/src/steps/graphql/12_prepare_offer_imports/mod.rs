@@ -1,5 +1,8 @@
 //! Record the structuralized artifact's import messages for the offers inbox.
 
+use crate::platform::logging::DECISIONS_TARGET;
+use tracing::{info, info_span};
+
 use super::_10_structuralize_offer_details::GraphQlOfferDetailsStructuralized;
 use crate::platform::bus::{Event, EventContext, Listen};
 use crate::platform::db::DbPool;
@@ -55,6 +58,11 @@ impl Listen for Listener {
             .get_offer(STRUCTURALIZED_OFFERS_BUCKET, source)?;
 
         let doc: ShopifyDocument = serde_json::from_str(body.as_str())?;
+
+        let span = info_span!(target: DECISIONS_TARGET, "prepare_offer_imports",
+            event_id = %context.event_id, offer_id = %event.offer_id,
+            object_storage_id = %source.object_storage_id);
+        let _entered = span.enter();
 
         let imports: ImportableOffers = doc
             .try_into()
@@ -116,8 +124,19 @@ impl TryFrom<ShopifyDocument> for ImportableOffers {
         }
 
         let mut imports = Vec::with_capacity(document.offers().len());
-        for offer in document.offers() {
+        for (offer_index, offer) in document.offers().iter().enumerate() {
             let Some(url) = offer.content().url() else {
+                let variant_id =
+                    offer
+                        .identifiers()
+                        .iter()
+                        .find_map(|identifier| match identifier {
+                            ExternalIdentifier::ShopifyProductVariantId(id) => Some(id.id()),
+                            _ => None,
+                        });
+                info!(target: DECISIONS_TARGET, decision = "skip_offer_import",
+                    reason = "missing_url", retailer_code = ?rc, offer_index, variant_id,
+                    "offer import skipped because its URL is absent");
                 continue;
             };
 
@@ -255,6 +274,17 @@ mod tuple_tests {
             assert!(encoded.get("id").is_none());
             assert!(encoded.get("variant_id").is_none());
         }
+    }
+
+    #[test]
+    fn missing_urls_skip_imports() {
+        let mut encoded = to_value(document()).unwrap();
+        for offer in encoded["offers"].as_array_mut().unwrap() {
+            offer["content"]["url"] = Value::Null;
+        }
+        let document = from_value::<ShopifyDocument>(encoded).unwrap();
+        let imports = ImportableOffers::try_from(document).unwrap();
+        assert_eq!(imports.len(), 0);
     }
 
     #[test]

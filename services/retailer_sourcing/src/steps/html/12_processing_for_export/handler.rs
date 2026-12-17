@@ -1,3 +1,4 @@
+use crate::platform::logging::DECISIONS_TARGET;
 use tracing::info;
 use uuid::Uuid;
 
@@ -59,6 +60,14 @@ impl<S: Store> Handle for Handler<S> {
         };
         let prepared = self.store.prepare(source)?;
         let snapshot = self.store.complete(prepared)?;
+        for exclusion in &snapshot.exclusions {
+            info!(target: DECISIONS_TARGET, decision = "exclude_offer_export",
+                reason = "missing_price", retailer_code = ?snapshot.source.rc,
+                offer_id = %snapshot.source.offer_id, export_id = %snapshot.id,
+                object_storage_id = %snapshot.source.storage.object_storage_id,
+                variation_index = exclusion.variation_index,
+                "offer variation excluded because its price is absent");
+        }
         info!(
             export_id = %snapshot.id,
             offer_id = %snapshot.source.offer_id,

@@ -1,11 +1,13 @@
 //! Logging to stderr and to daily rolling files.
 //!
-//! [`init`] installs a `tracing` subscriber with three outputs:
+//! [`init`] installs a `tracing` subscriber with four outputs:
 //!
 //! - stderr, for `make serve` and `docker logs`;
 //! - `retailer_sourcing.log.YYYY-MM-DD` under the log folder, with the same lines;
 //! - `timing.log.YYYY-MM-DD` under the log folder, with only the records on the
 //!   [`TIMING_TARGET`] target: how long each fetch, command and event took.
+//!
+//! - `decisions.log.YYYY-MM-DD`, with intentional offer exclusions, also on stderr.
 //!
 //! Timing records stay out of stderr and the main log so they don't drown it.
 //!
@@ -30,6 +32,10 @@ use tracing_subscriber::{EnvFilter, Layer, fmt};
 /// The `tracing` target for timing records, which go only to the timing log.
 pub const TIMING_TARGET: &str = "timing";
 
+/// Intentional processing decisions, also copied to the main log and stderr.
+pub const DECISIONS_TARGET: &str = "decisions";
+
+const DECISIONS_FILE_PREFIX: &str = "decisions.log";
 const DEFAULT_LOG_DIR: &str = "logs";
 const LOG_FILE_PREFIX: &str = "retailer_sourcing.log";
 const TIMING_FILE_PREFIX: &str = "timing.log";
@@ -40,6 +46,7 @@ const DEFAULT_FILTER: &str = "info";
 pub struct LogGuards {
     _main: WorkerGuard,
     _timing: WorkerGuard,
+    _decisions: WorkerGuard,
 }
 
 fn is_timing(metadata: &Metadata<'_>) -> bool {
@@ -66,6 +73,11 @@ pub fn init() -> LogGuards {
     let (timing_writer, timing_guard) =
         non_blocking(tracing_appender_rolling_daily(&log_dir, TIMING_FILE_PREFIX));
 
+    let (decisions_writer, decisions_guard) = non_blocking(tracing_appender_rolling_daily(
+        &log_dir,
+        DECISIONS_FILE_PREFIX,
+    ));
+
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         let env_filter = EnvFilter::new(DEFAULT_FILTER);
 
@@ -87,6 +99,11 @@ pub fn init() -> LogGuards {
         .with_writer(timing_writer)
         .with_filter(filter_fn(is_timing));
 
+    let decisions_file = layer()
+        .with_ansi(false)
+        .with_writer(decisions_writer)
+        .with_filter(filter_fn(|metadata| metadata.target() == DECISIONS_TARGET));
+
     // `try_init` leaves an already installed subscriber in place instead of
     // panicking.
     let _ = registry()
@@ -94,12 +111,54 @@ pub fn init() -> LogGuards {
         .with(stderr)
         .with(main_file)
         .with(timing_file)
+        .with(decisions_file)
         .try_init();
 
     let log_guards = LogGuards {
         _main: main_guard,
         _timing: timing_guard,
+        _decisions: decisions_guard,
     };
 
     log_guards
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::{read_dir, read_to_string, remove_dir_all};
+    use tracing::{info, subscriber::with_default};
+    use uuid::Uuid;
+
+    #[test]
+    fn decision_file_filters_records_and_flushes_on_shutdown() {
+        let folder = std::env::temp_dir().join(format!("decisions-{}", Uuid::now_v7()));
+        let (writer, guard) = non_blocking(tracing_appender_rolling_daily(
+            &folder,
+            DECISIONS_FILE_PREFIX,
+        ));
+        let subscriber = registry().with(
+            layer()
+                .with_ansi(false)
+                .with_writer(writer)
+                .with_filter(filter_fn(|metadata| metadata.target() == DECISIONS_TARGET)),
+        );
+        with_default(subscriber, || {
+            info!(target: DECISIONS_TARGET, reason = "missing_url", "excluded");
+            info!("ordinary record");
+            info!(target: TIMING_TARGET, "timing record");
+        });
+        drop(guard);
+        let files: Vec<_> = read_dir(&folder).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        let file = files[0].as_ref().unwrap();
+        let name = file.file_name().to_string_lossy().into_owned();
+        assert!(name.starts_with("decisions.log."));
+        assert_eq!(name.len(), "decisions.log.YYYY-MM-DD".len());
+        let contents = read_to_string(file.path()).unwrap();
+        assert!(contents.contains("missing_url"));
+        assert!(!contents.contains("ordinary record"));
+        assert!(!contents.contains("timing record"));
+        remove_dir_all(folder).unwrap();
+    }
 }
