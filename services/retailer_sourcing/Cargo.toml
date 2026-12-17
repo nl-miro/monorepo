@@ -29,7 +29,7 @@ retailer_sauce.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shared.workspace = true
-sitemap = { path = "../../../../space/bodul_hq/lib_sitemap" }
+sitemap = { version = "0.2.0", registry = "bodul" }
 strum = { version = "0.27", features = ["derive"] }
 thiserror.workspace = true
 tokio.workspace = true
