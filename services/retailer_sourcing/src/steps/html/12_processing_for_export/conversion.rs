@@ -25,8 +25,8 @@ use url::Url;
 use std::collections::HashSet;
 
 use super::entity::{ExclusionReason, ExportEntry, ExportExclusion, ExportSource, OfferExport};
-use crate::steps::offer_import::OfferImport;
 use money::Money;
+use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 use retailer_sauce::prelude::Observation;
 use serde::Deserialize;
 use uuid::Uuid;

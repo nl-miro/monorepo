@@ -1,7 +1,7 @@
 //! Public entry point for workflow steps.
 
 pub(crate) use super::importable_offers::ImportableOffers;
-pub(crate) use super::offer_import::OfferImport;
+pub(crate) use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 
 pub(crate) use super::graphql::_02_acquire_storefront_token::{
     AcquireStorefrontToken, StorefrontTokenAcquired,

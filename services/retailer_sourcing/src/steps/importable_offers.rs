@@ -1,6 +1,6 @@
 //! Import payloads paired with their source variant IDs.
 
-use super::offer_import::OfferImport;
+use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 
 /// Pairs each numeric Shopify variant ID with its import payload so the listener
 /// can preserve stable outbox message IDs without parsing external identifiers

@@ -1,8 +1,8 @@
 //! Project the nested v2 Shopify artifact onto the existing offers import contract.
 
 use super::{ConversionError, Variation, VariationIdentifiers};
-use crate::steps::offer_import::OfferImport;
 use chrono::{DateTime, Utc};
+use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 use retailer_sauce::prelude::{
     Availability, ExternalIdentifiers, Gtin, Localization, Observation, ShopifyHandle,
     ShopifyProductGid, ShopifyProductVariationGid, Sku, StructuralizedContent, TargetMarket,

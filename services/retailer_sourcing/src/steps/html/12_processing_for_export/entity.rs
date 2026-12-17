@@ -10,7 +10,7 @@ use shared::retailer::RetailerCode;
 use uuid::Uuid;
 
 use crate::platform::object_storage::{ObjectStorageMetadata, OfferStorageMetadata};
-use crate::steps::offer_import::OfferImport;
+use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 
 /// The complete immutable input, independent of the latest pipeline metadata row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
