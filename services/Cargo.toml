@@ -26,7 +26,7 @@ money = { version = "0.1.2", registry = "bodul" }
 outbox = { version = "0.5.0", registry = "null-labs-hq", package = "mulac-outbox" }
 poem = "3.1.12"
 poem-openapi = { version = "5.1.16", features = ["swagger-ui"] }
-retailer_sauce = { path = "../../../space/bodul_hq/lib_retailer_sauce" }
+retailer_sauce = { version = "0.8.0", registry = "bodul" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shared = { version = "0.2.0", registry = "bodul" }
@@ -42,7 +42,3 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 utoipa-swagger-ui = { version = "10.0.1", features = ["axum", "vendored"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }
-
-# Keep registry-sourced retailer integrations on the same local types.
-[patch.bodul]
-retailer_sauce = { path = "../../../space/bodul_hq/lib_retailer_sauce" }

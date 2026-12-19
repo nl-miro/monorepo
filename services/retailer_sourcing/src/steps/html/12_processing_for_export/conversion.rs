@@ -1,7 +1,6 @@
 mod shopify;
 
 use chrono::{DateTime, Utc};
-use retailer_sauce::ExternalIdentifier;
 use retailer_sauce::prelude::Availability;
 use retailer_sauce::prelude::ExternalIdentifiers;
 use retailer_sauce::prelude::Gtin;
@@ -10,7 +9,6 @@ use retailer_sauce::prelude::Localization;
 use retailer_sauce::prelude::ProductIdentifiers;
 use retailer_sauce::prelude::Sku;
 use retailer_sauce::prelude::StructuralizedContent;
-use retailer_sauce::shopify::ids::{ShopifyProductId, ShopifyProductVariantId};
 use serde_json::Value as SerdeJsonValue;
 use serde_json::from_str;
 use serde_json::from_value;
@@ -24,12 +22,14 @@ use url::Url;
 
 use std::collections::HashSet;
 
-use super::entity::{ExclusionReason, ExportEntry, ExportExclusion, ExportSource, OfferExport};
 use money::Money;
-use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 use retailer_sauce::prelude::Observation;
 use serde::Deserialize;
 use uuid::Uuid;
+
+use super::entity::{
+    ExclusionReason, ExportEntry, ExportExclusion, ExportSource, OfferExport, OfferImport,
+};
 
 #[derive(Deserialize)]
 struct StructuralizedDocument {
@@ -94,13 +94,11 @@ pub enum ConversionError {
     #[error("offer export conversion failed: variation {index} repeats a retailer/URL identity")]
     DuplicateUrl { index: usize },
     #[error(
-        "offer export conversion failed: variation {index} timeline.acquired_at differs from its stored acquisition time"
+        "offer export conversion failed: product timeline.acquired_at differs from its stored acquisition time"
     )]
-    TimelineMismatch { index: usize },
+    TimelineMismatch,
     #[error("offer export conversion failed: missing Shopify image {id}")]
     MissingImage { id: u64 },
-    #[error("offer export conversion failed: invalid Shopify market {market}")]
-    InvalidMarket { market: String },
     #[error(
         "offer export conversion failed: variation {index} requires a nonblank title without NUL"
     )]
@@ -189,47 +187,20 @@ impl Variation {
         let Some(price) = self.price else {
             return Ok(None);
         };
-        let mut external_identifiers = Vec::new();
-        let external = &identifiers.external_identifiers;
-        if let Some(id) = &external.shopify_product_gid {
-            let id = ShopifyProductId::from_gid(&id.value).map_err(|error| {
-                ConversionError::Invalid {
-                    reason: error.to_string(),
-                }
-            })?;
-            external_identifiers.push(ExternalIdentifier::ShopifyProductId(id));
-        }
-        if let Some(handle) = &external.shopify_handle {
-            external_identifiers.push(ExternalIdentifier::ShopifyHandle(handle.clone()));
-        }
-        if let Some(id) = &external.shopify_product_variation_gid {
-            let id = ShopifyProductVariantId::from_gid(&id.value).map_err(|error| {
-                ConversionError::Invalid {
-                    reason: error.to_string(),
-                }
-            })?;
-            external_identifiers.push(ExternalIdentifier::ShopifyProductVariantId(id));
-        }
-        if let Some(sku) = &identifiers.sku {
-            external_identifiers.push(ExternalIdentifier::Sku(sku.value.clone()));
-        }
-        if let Some(gtin) = &identifiers.gtin {
-            external_identifiers.push(ExternalIdentifier::Gtin(gtin.value.clone()));
-        }
         let payload = OfferImport {
-            was_price: self.was_price.into_value(),
-            availability: self.availability.into_value(),
-            item_condition: self.item_condition.into_value(),
+            was_price: self.was_price,
+            availability: self.availability,
+            item_condition: self.item_condition,
             content: self.content,
             gtin: identifiers.gtin,
             sku: identifiers.sku,
-            external_identifiers,
+            external_identifiers: Some(identifiers.external_identifiers),
             localization: Some(localization),
             acquired_at,
-            images,
+            images: Some(images),
             rc,
             title: self.title,
-            price: Some(price),
+            price,
             url: self.url,
         };
         let some = Some(payload);
@@ -330,13 +301,7 @@ fn validate_context(source: &ExportSource, payload: &OfferImport) -> Result<(), 
                 .unwrap_or(language)
                 .to_ascii_uppercase()
         });
-    let price = payload
-        .price
-        .as_ref()
-        .ok_or_else(|| ConversionError::Invalid {
-            reason: "HTML export requires a price".into(),
-        })?;
-    let currency = price.currency().as_str();
+    let currency = payload.price.currency().as_str();
     let expected_country = source
         .context
         .as_ref()
@@ -451,34 +416,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn shared_model_vectors_and_html_price_are_validated() {
-        let snapshot = convert(source(), &document().to_string()).unwrap();
-        let payload = to_value(&snapshot.entries[0].payload).unwrap();
-        for field in ["images", "external_identifiers"] {
-            let mut missing = payload.clone();
-            missing.as_object_mut().unwrap().remove(field);
-            assert!(from_value::<OfferImport>(missing).is_err());
-            for invalid in [Value::Null, json!({}), json!([42])] {
-                let mut malformed = payload.clone();
-                malformed[field] = invalid;
-                assert!(from_value::<OfferImport>(malformed).is_err());
-            }
-        }
-        let mut invalid = snapshot.clone();
-        invalid.entries[0].payload.price = None;
-        assert!(!invalid.valid_schema());
-        let mut empty = snapshot;
-        empty.entries[0].payload.external_identifiers.clear();
-        empty.entries[0].payload.images.clear();
-        assert!(empty.valid_schema());
-        for field in ["shopify_product_gid", "shopify_product_variation_gid"] {
-            let mut input = document();
-            input["variations"][0]["identifiers"][field] = json!("invalid-gid");
-            assert!(convert(source(), &input.to_string()).is_err());
-        }
-    }
-
-    #[test]
     fn export_checks_context_and_retains_it_in_the_snapshot() {
         use retailer_sauce::prelude::MarketContext;
         let mut source = source();
@@ -526,9 +463,7 @@ pub(super) mod tests {
         assert!(snapshot.valid_schema());
         assert_eq!(
             to_value(&snapshot.entries[0].payload).unwrap(),
-            canonical_fixture(include_str!(
-                "../../../../tests/fixtures/offer_export/shared_import_payload.json"
-            ))
+            canonical_fixture(IMPORT_PAYLOAD)
         );
         let bytes = to_vec(&snapshot).unwrap();
         let restored: OfferExport = from_slice(&bytes).unwrap();
@@ -555,10 +490,7 @@ pub(super) mod tests {
     fn preserves_priced_variations() {
         let output = convert(source(), ANKER).unwrap();
         assert_eq!(output.entries.len(), 2);
-        assert_eq!(
-            output.entries[1].payload.price.as_ref().unwrap().amount(),
-            0
-        );
+        assert_eq!(output.entries[1].payload.price.amount(), 0);
         assert_eq!(output.entries[1].variation_index, 1);
         assert_ne!(output.entries[0].id, output.entries[1].id);
         assert!(
@@ -588,10 +520,7 @@ pub(super) mod tests {
         let mut source = output.source;
         source.rc = RetailerCode::MinisForumUs;
         let output = convert(source, MINISFORUM).unwrap();
-        assert_eq!(
-            output.entries[0].payload.price.as_ref().unwrap().amount(),
-            59900
-        );
+        assert_eq!(output.entries[0].payload.price.amount(), 59900);
         assert_eq!(output.entries[0].payload.rc, RetailerCode::MinisForumUs);
     }
 
@@ -669,8 +598,8 @@ pub(super) mod tests {
         input["variations"][0]["images"] =
             json!([a, a, "/relative", b, "https://user@shop.example/a"]);
         let current = convert(source(), &input.to_string()).unwrap();
-        assert_eq!(&current.entries[0].payload.images, &[a, b]);
-        assert_eq!(current.entries[1].payload.images, Vec::<String>::new());
+        assert_eq!(current.entries[0].payload.images.as_ref().unwrap(), &[a, b]);
+        assert_eq!(current.entries[1].payload.images, Some(vec![]));
         assert!(current.valid_schema());
         for images in [json!([]), json!(["/invalid", "javascript:alert(1)"])] {
             input["variations"][0]["images"] = images;
@@ -678,7 +607,7 @@ pub(super) mod tests {
                 convert(source(), &input.to_string()).unwrap().entries[0]
                     .payload
                     .images,
-                Vec::<String>::new()
+                Some(vec![])
             );
         }
         for images in [
@@ -698,7 +627,7 @@ pub(super) mod tests {
             convert(source(), &input.to_string()).unwrap().entries[0]
                 .payload
                 .images,
-            Vec::<String>::new()
+            Some(vec![])
         );
     }
 
@@ -722,12 +651,11 @@ pub(super) mod tests {
                 snapshot
                     .entries
                     .iter()
-                    .all(|entry| !entry.payload.external_identifiers.is_empty())
+                    .all(|entry| entry.payload.external_identifiers.is_some())
             );
         }
         let mut invalid = convert(source(), ANKER).unwrap();
-        invalid.entries[0].payload.external_identifiers =
-            vec![ExternalIdentifier::Sku(String::new())];
+        invalid.entries[0].payload.external_identifiers = None;
         assert!(!invalid.valid_schema());
     }
 
@@ -782,9 +710,9 @@ pub(super) mod tests {
         let missing = convert(source(), ANKER).unwrap();
         assert!(missing.valid_schema());
         let payload = &missing.entries[0].payload;
-        assert!(payload.was_price.is_none());
-        assert!(payload.availability.is_none());
-        assert!(payload.item_condition.is_none());
+        assert!(payload.was_price.is_missing());
+        assert!(payload.availability.is_missing());
+        assert!(payload.item_condition.is_missing());
         assert!(payload.content.is_none());
         let mut body = document();
         for key in ["was_price", "availability", "item_condition"] {
@@ -794,9 +722,9 @@ pub(super) mod tests {
         let snapshot = convert(source(), &body.to_string()).unwrap();
         assert!(snapshot.valid_schema());
         let payload = &snapshot.entries[0].payload;
-        assert_eq!(payload.was_price, None);
-        assert_eq!(payload.availability, None);
-        assert_eq!(payload.item_condition, None);
+        assert_eq!(payload.was_price, Observation::Observed(None));
+        assert_eq!(payload.availability, Observation::Observed(None));
+        assert_eq!(payload.item_condition, Observation::Observed(None));
         assert_eq!(payload.content.as_ref().unwrap().description, None);
     }
 

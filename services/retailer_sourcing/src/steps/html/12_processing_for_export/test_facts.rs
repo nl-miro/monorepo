@@ -64,7 +64,7 @@ pub(crate) fn assert_payloads(export: &OfferExport, document: &Value) {
         for field in ["was_price", "availability", "item_condition", "content"] {
             assert_eq!(
                 payload.get(field),
-                Some(source.get(field).unwrap_or(&Value::Null)),
+                source.get(field),
                 "variant {index} {field}"
             );
         }

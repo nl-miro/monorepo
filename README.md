@@ -150,10 +150,7 @@ shows exact inbox/command/event/outbox status counts for the three pipeline serv
   The services lockfile pins resolved versions and checksums; no sibling Mulac
   checkout is required. See [ADR 42](docs/adr/0042-published-mulac-crates.md)
   and the [0.5 integration changes](docs/adr/0043-mulac-0-5-integration.md).
-- `retailer_sauce` is read from the local checkout at
-  `../../space/bodul_hq/lib_retailer_sauce` relative to this repository. Workspace
-  overrides also route transitive retailer dependencies to that checkout.
-- Other Bodul libraries are fetched from the `bodul` Cargo registry at
+- Bodul libraries are fetched from the `bodul` Cargo registry at
   `https://bodul-hq.github.io/crates/`, configured in `.cargo/config.toml`.
   Workspace lockfiles pin releases and checksums; sibling checkouts are not required.
 - PostgreSQL 16 or later for `object_storage`, `offers`, and `customer_facing` (separate UTF8 databases), and to run the `retailer_sourcing` pipeline.

@@ -180,15 +180,13 @@ mod tests {
                 content: None,
                 gtin: None,
                 sku: None,
-                external_identifiers: vec![],
+                external_identifiers: Some(Default::default()),
                 localization: Some(Default::default()),
                 acquired_at: source().storage.acquired_at,
-                images: vec![],
+                images: Some(vec![]),
                 rc: RetailerCode::AnkerAu,
                 title: "USB charger".into(),
-                price: Some(
-                    from_value::<Money>(json!({"amount": amount, "currency": "AUD"})).unwrap(),
-                ),
+                price: from_value::<Money>(json!({"amount": amount, "currency": "AUD"})).unwrap(),
                 url: format!("https://shop.example/Charger?variant={variation_index}#details"),
             },
         };
@@ -291,9 +289,7 @@ mod tests {
                 "price": {"amount": 1999, "currency": "AUD"},
                 "url": "https://shop.example/Charger?variant=0#details",
                 "acquired_at": "2026-10-26T12:00:00.123456Z",
-                "external_identifiers": [],
-                "gtin": null, "sku": null, "content": null,
-                "was_price": null, "availability": null, "item_condition": null,
+                "external_identifiers": {"shopify_handle": null, "shopify_product_gid": null, "shopify_product_variation_gid": null},
                 "localization": {"target_market": null, "language": null},
                 "images": []
             })

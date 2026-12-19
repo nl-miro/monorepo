@@ -1,16 +1,26 @@
-use retailer_sauce::ExternalIdentifier;
+use chrono::DateTime;
+use chrono::Utc;
 use retailer_sauce::initial_fill::RequestedContext;
+use retailer_sauce::prelude::Availability;
+use retailer_sauce::prelude::ExternalIdentifiers;
+use retailer_sauce::prelude::Gtin;
+use retailer_sauce::prelude::ItemCondition;
+use retailer_sauce::prelude::Localization;
 use retailer_sauce::prelude::MarketContext;
 use retailer_sauce::prelude::ProductIdentifiers;
+use retailer_sauce::prelude::Sku;
+use retailer_sauce::prelude::StructuralizedContent;
 use retailer_sauce::prelude::TargetMarket;
+use serde::Deserializer;
 use shared::images::filter;
 
+use money::Money;
+use retailer_sauce::prelude::Observation;
 use serde::{Deserialize, Serialize};
 use shared::retailer::RetailerCode;
 use uuid::Uuid;
 
 use crate::platform::object_storage::{ObjectStorageMetadata, OfferStorageMetadata};
-use retailer_sauce::contracts::services::offers::import_offers::OfferImport;
 
 /// The complete immutable input, independent of the latest pipeline metadata row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,6 +37,65 @@ pub struct ExportSource {
     pub rc: RetailerCode,
     pub url: String,
     pub storage: OfferStorageMetadata,
+}
+
+/// Matches offers' ImportOfferDetails command; this is not its HTTP form DTO.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfferImport {
+    #[serde(
+        default,
+        skip_serializing_if = "Observation::is_missing",
+        deserialize_with = "retailer_sauce::prelude::object_observation"
+    )]
+    pub was_price: Observation<Money>,
+    #[serde(default, skip_serializing_if = "Observation::is_missing")]
+    pub availability: Observation<Availability>,
+    #[serde(default, skip_serializing_if = "Observation::is_missing")]
+    pub item_condition: Observation<ItemCondition>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "retailer_sauce::prelude::structuralized::observation"
+    )]
+    pub content: Option<StructuralizedContent>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gtin: Option<Gtin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sku: Option<Sku>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "retailer_sauce::prelude::external_object"
+    )]
+    pub external_identifiers: Option<ExternalIdentifiers>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "retailer_sauce::prelude::localization::observation"
+    )]
+    pub localization: Option<Localization>,
+    pub acquired_at: DateTime<Utc>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "image_array"
+    )]
+    pub images: Option<Vec<String>>,
+    #[serde(rename = "retailer_code")]
+    pub rc: RetailerCode,
+    pub title: String,
+    pub price: Money,
+    pub url: String,
+}
+
+fn image_array<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    let output = Vec::<String>::deserialize(deserializer).map(Some);
+
+    output
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,26 +134,23 @@ impl OfferExport {
     pub fn valid_schema(&self) -> bool {
         let output = self.entries.iter().all(|entry| {
             let payload = &entry.payload;
-            let Some(price) = &payload.price else {
-                return false;
-            };
             let market = payload
                 .localization
                 .as_ref()
                 .and_then(|value| value.target_market.as_ref());
             if matches!(market, Some(TargetMarket::LegacyRegion { .. }))
-                || payload.was_price.as_ref().is_some_and(|was| {
-                    let output =
-                        was.currency() != price.currency() || was.amount() <= price.amount();
+                || payload.was_price.value().is_some_and(|was| {
+                    let output = was.currency() != payload.price.currency()
+                        || was.amount() <= payload.price.amount();
 
                     output
                 })
-                || payload.availability.as_ref().is_some_and(|v| {
+                || payload.availability.value().is_some_and(|v| {
                     let output = v.guard().is_err();
 
                     output
                 })
-                || payload.item_condition.as_ref().is_some_and(|v| {
+                || payload.item_condition.value().is_some_and(|v| {
                     let output = v.guard().is_err();
 
                     output
@@ -98,21 +164,15 @@ impl OfferExport {
                 return false;
             }
 
+            let Some(external_identifiers) = payload.external_identifiers.clone() else {
+                return false;
+            };
             let identifiers = ProductIdentifiers {
                 gtin: payload.gtin.clone(),
                 sku: payload.sku.clone(),
-                external_identifiers: Default::default(),
+                external_identifiers,
             };
-            if identifiers.guard().is_err()
-                || payload.external_identifiers.iter().any(|id| {
-                    let value = match id {
-                        ExternalIdentifier::ShopifyHandle(handle) => &handle.value,
-                        ExternalIdentifier::Sku(value) | ExternalIdentifier::Gtin(value) => value,
-                        _ => return false,
-                    };
-                    value.is_empty() || value.contains('\0')
-                })
-            {
+            if identifiers.guard().is_err() {
                 return false;
             }
             let Some(localization) = &payload.localization else {
@@ -124,12 +184,11 @@ impl OfferExport {
             if payload.acquired_at != self.source.storage.acquired_at {
                 return false;
             }
-            let output = {
-                let images = &payload.images;
+            let output = payload.images.as_ref().is_some_and(|images| {
                 let (filtered, skipped) = filter(images.clone());
 
                 skipped == 0 && &filtered == images
-            };
+            });
 
             output
         });
@@ -157,15 +216,20 @@ mod tests {
     #[test]
     fn payload_images_distinguish_omission_from_malformed_null() {
         let mut value: Value = from_str(include_str!(
-            "../../../../tests/fixtures/offer_export/shared_import_payload.json"
+            "../../../../tests/fixtures/offer_export/import_payload.json"
         ))
         .unwrap();
         value.as_object_mut().unwrap().remove("images");
-        assert!(from_value::<OfferImport>(value.clone()).is_err());
+        assert!(
+            from_value::<OfferImport>(value.clone())
+                .unwrap()
+                .images
+                .is_none()
+        );
         value["images"] = serde_json_json!([]);
         assert_eq!(
             from_value::<OfferImport>(value.clone()).unwrap().images,
-            Vec::<String>::new()
+            Some(vec![])
         );
         value["images"] = Value::Null;
         assert!(from_value::<OfferImport>(value).is_err());

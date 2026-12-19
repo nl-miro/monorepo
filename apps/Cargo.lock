@@ -2458,6 +2458,8 @@ dependencies = [
 [[package]]
 name = "retailer_sauce"
 version = "0.8.0"
+source = "sparse+https://bodul-hq.github.io/crates/"
+checksum = "72fc5a7a31c8e92b4a45ebaff7e461593b7ac1cee54e1e9664b513b40d740c51"
 dependencies = [
  "chrono",
  "everyday",
